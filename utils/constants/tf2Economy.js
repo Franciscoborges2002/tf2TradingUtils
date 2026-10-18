@@ -31,6 +31,21 @@ export const TF2_QUALITY_IDS = {
   "Decorated Weapon": 15,
 };
 
+/**
+ * War Paint wear tier name to its numeric tier, for pricedb.io/
+ * marketplace.tf's sku ("w<N>") — confirmed against a real pricedb.io
+ * URL: Field-Tested = 3. The other four follow TF2's own standard wear
+ * order (Factory New best, Battle Scarred worst); not each individually
+ * confirmed the way Field-Tested is.
+ */
+export const TF2_WEAR_TIERS = {
+  "Factory New": 1,
+  "Minimal Wear": 2,
+  "Field-Tested": 3,
+  "Well-Worn": 4,
+  "Battle Scarred": 5,
+};
+
 /** Same names as TF2_QUALITY_IDS, as a plain array */
 export const TF2_QUALITY_NAMES = Object.keys(TF2_QUALITY_IDS);
 

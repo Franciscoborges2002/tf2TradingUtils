@@ -32,9 +32,18 @@
  * imported via a router's content.js) — see utils/constants/README.md.
  */
 
-import { TF2_APPID, TF2_QUALITY_IDS } from "./constants/tf2Economy.js";
+import { TF2_APPID, TF2_QUALITY_IDS, TF2_WEAR_TIERS } from "./constants/tf2Economy.js";
 import { ITEM_NAME_QUIRKS } from "./constants/itemNameQuirks.js";
 import { resolveDefindex, CRATE_NUMBER_RE } from "./tf2ItemSchema.js";
+
+// encodeURIComponent() deliberately leaves "(" and ")" unescaped (valid
+// unreserved URL characters per spec) — but backpack.tf's own stats
+// URLs escape them regardless (confirmed live: a War Paint-skinned
+// weapon's wear condition, e.g. "Flower Power | Medi Gun
+// (Field-Tested)", needs "%28"/"%29" in the path segment).
+function encodeBpTfSegment(value) {
+  return encodeURIComponent(value).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"));
+}
 
 /**
  * Steam Market and mannco.store both key off the item's full descriptive
@@ -94,6 +103,21 @@ export function wikiUrl(name, quality) {
  * killstreak tier into `name` for classic instead (see that param's own
  * doc) if it applies.
  *
+ * A War Paint-skinned ("Decorated") weapon is its own separate case,
+ * confirmed against a real next.backpack.tf URL — "Isotope Flower Power
+ * Medi Gun (Field-Tested)" ->
+ * https://next.backpack.tf/stats?item=Medi%20Gun&quality=Decorated%20Weapon&craftable=true&texture=Flower%20Power&wearTier=Field-Tested&priceindex=702
+ * — on next, `item` stays the bare weapon name, `quality` is sent as
+ * the literal string "Decorated Weapon" (not whatever `quality` was
+ * passed in — the Unusual-ness of it lives in `priceindex` alone, same
+ * slot as any other effect id), and the skin/wear go in their own
+ * `texture`/`wearTier` params. Classic has no such fields — the skin
+ * and wear bake into the name segment instead, confirmed against a real
+ * classic URL for that same item: "Flower Power | Medi Gun
+ * (Field-Tested)" ->
+ * https://backpack.tf/stats/Unusual/Flower%20Power%20%7C%20Medi%20Gun%20%28Field-Tested%29/Tradable/Craftable/702
+ * (quality stays "Unusual" there, unlike next).
+ *
  * @param {string} name - base item name, no quality/Non-Craftable prefix. For classic backpack.tf (no `next`), bake any killstreak-tier prefix ("Killstreak ", "Specialized Killstreak ", "Professional Killstreak ") into this directly — the classic URL has no separate field for it.
  * @param {string} [quality="Unique"]
  * @param {object} [options]
@@ -102,23 +126,29 @@ export function wikiUrl(name, quality) {
  * @param {string|number} [options.crateNumber] - crate/case series number — same slot `effectId` uses (an item is never both Unusual and a crate): trailing path segment on classic, `priceindex` on next
  * @param {number} [options.ksTier] - killstreak tier. Classic backpack.tf expects it baked into `name` instead; on next, only appended to the query when truthy
  * @param {boolean} [options.australium] - only ever sent when true (matches the confirmed-working link, which omits it otherwise)
+ * @param {string} [options.skin] - War Paint texture name, e.g. "Flower Power" — see doc above for how this changes both branches
+ * @param {string} [options.condition] - wear tier name, e.g. "Field-Tested" — only meaningful alongside `skin`
  * @param {boolean} [options.next=false] - use next.backpack.tf instead of backpack.tf
  */
 export function backpackStatsUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, effectId, crateNumber, ksTier, australium, next = false } = options;
+  const { craftable = true, effectId, crateNumber, ksTier, australium, skin, condition, next = false } = options;
 
   if (next) {
-    let url = `https://next.backpack.tf/stats?item=${encodeURIComponent(name)}&quality=${encodeURIComponent(quality)}`;
+    const effectiveQuality = skin ? "Decorated Weapon" : quality;
+    let url = `https://next.backpack.tf/stats?item=${encodeURIComponent(name)}&quality=${encodeURIComponent(effectiveQuality)}`;
     if (!craftable) url += `&craftable=false`;
     if (ksTier) url += `&killstreakTier=${ksTier}`;
     if (australium) url += `&australium=1`;
+    if (skin) url += `&texture=${encodeURIComponent(skin)}`;
+    if (condition) url += `&wearTier=${encodeURIComponent(condition)}`;
     const priceindex = effectId ?? crateNumber;
     if (priceindex != null) url += `&priceindex=${priceindex}`;
     return url;
   }
 
+  const fullName = skin ? `${skin} | ${name}${condition ? ` (${condition})` : ""}` : name;
   const craftSegment = craftable ? "Craftable" : "Non-Craftable";
-  let url = `https://backpack.tf/stats/${encodeURIComponent(quality)}/${encodeURIComponent(name)}/Tradable/${craftSegment}`;
+  let url = `https://backpack.tf/stats/${encodeBpTfSegment(quality)}/${encodeBpTfSegment(fullName)}/Tradable/${craftSegment}`;
   const trailingSegment = effectId ?? crateNumber;
   if (trailingSegment != null) url += `/${trailingSegment}`;
   return url;
@@ -308,6 +338,11 @@ export function mannCoStoreUrl(name, quality, options = {}) {
     .replace(/!/g, "")
     .replace(/\./g, "")
     .replace(/\:/g, "")
+    // A War Paint's "(Wear Tier)" suffix drops the parens entirely
+    // rather than treating them as a word boundary — confirmed live:
+    // "...Medi Gun (Field-Tested)" -> "...medi-gun-field-tested", not
+    // "...medi-gun-(field-tested)".
+    .replace(/[()]/g, "")
     .trim()
     .replace(/[\s-]+/g, "-");
   const seriesSuffix = crateNumber != null ? `-series-${crateNumber}` : "";
@@ -510,8 +545,16 @@ export function gladiatorTfUrl(name, quality, options = {}) {
  * kt-<tier>, festivized, u<effectId>, c<crateNumber>) and only differ
  * in how they join/format it into a URL.
  */
-function buildTf2Sku(defindex, quality, { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber } = {}) {
-  const qualityId = TF2_QUALITY_IDS[quality] ?? TF2_QUALITY_IDS.Unique;
+// A War Paint-skinned ("Decorated") weapon's sku quality is always 15
+// ("Decorated Weapon"), regardless of `quality` passed in — same
+// override backpackStatsUrl()'s next branch applies, confirmed against
+// a real pricedb.io sku: "Isotope Flower Power Medi Gun (Field-Tested)"
+// -> 15097;15;u702;w3;pk72 (defindex;quality;effect;wear;paintkit —
+// `defindex` there is the item's own Decorated-weapon-specific
+// defindex, NOT the plain weapon's — this bundled schema doesn't carry
+// those yet, see resolveDefindex()'s own limitation).
+function buildTf2Sku(defindex, quality, { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber, skin, condition, paintkitId } = {}) {
+  const qualityId = skin ? TF2_QUALITY_IDS["Decorated Weapon"] : (TF2_QUALITY_IDS[quality] ?? TF2_QUALITY_IDS.Unique);
   const sku = [defindex, qualityId];
 
   if (!craftable) sku.push("uncraftable");
@@ -520,6 +563,8 @@ function buildTf2Sku(defindex, quality, { craftable = true, ksTier, australium =
   if (festivized) sku.push("festive");
   if (effectId != null) sku.push(`u${effectId}`);
   if (crateNumber != null) sku.push(`c${crateNumber}`);
+  if (condition && TF2_WEAR_TIERS[condition]) sku.push(`w${TF2_WEAR_TIERS[condition]}`);
+  if (paintkitId != null) sku.push(`pk${paintkitId}`);
 
   return sku;
 }
@@ -538,15 +583,18 @@ function buildTf2Sku(defindex, quality, { craftable = true, ksTier, australium =
  * @param {boolean} [options.festivized=false] - the sku's "festive" modifier — despite the name, this is the killstreak-fabricator Festivized effect, not a "Festive X" catalog item (those get their own defindex via `name` instead, no separate modifier needed)
  * @param {string|number} [options.effectId] - Unusual effect id
  * @param {string|number} [options.crateNumber] - crate/case series number (the "#142" backpack.tf shows, "Series #34" on stntrading.eu) — several crate types share one defindex and are only distinguished by this, e.g. "Bone-Chilling Bonanza Case" -> `5952;6;c142`
+ * @param {string} [options.skin] - War Paint texture name — forces the sku's quality to "Decorated Weapon" (15) regardless of `quality`, see buildTf2Sku()'s own doc
+ * @param {string} [options.condition] - wear tier name, e.g. "Field-Tested" — only meaningful alongside `skin`
+ * @param {number} [options.paintkitId] - the skin's own numeric paintkit id (not bundled anywhere in this repo yet — caller must already have it)
  * @returns {Promise<string|null>} null if the item name isn't in the schema
  */
 export async function marketplaceTfUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber } = options;
+  const { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber, skin, condition, paintkitId } = options;
 
   const defindex = await resolveDefindex(name, crateNumber);
   if (defindex == null) return null;
 
-  const sku = buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber });
+  const sku = buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId });
   return `https://marketplace.tf/items/tf2/${sku.join(";")}`;
 }
 
@@ -573,15 +621,18 @@ export async function marketplaceTfUrl(name, quality = "Unique", options = {}) {
  * @param {boolean} [options.festivized=false] - see marketplaceTfUrl()'s own doc for why this is named `festivized`, not `festive`
  * @param {string|number} [options.effectId] - Unusual effect id
  * @param {string|number} [options.crateNumber] - crate/case series number — several crate types share one defindex and are only distinguished by this, e.g. "Bone-Chilling Bonanza Case" -> `5952;6;c142`
+ * @param {string} [options.skin] - War Paint texture name — confirmed live: "Isotope Flower Power Medi Gun (Field-Tested)" -> `15097;15;u702;w3;pk72` (that defindex is the item's own Decorated-weapon-specific one, not the plain weapon's — see buildTf2Sku()'s own doc for why this repo can't resolve it yet)
+ * @param {string} [options.condition] - wear tier name, e.g. "Field-Tested" — only meaningful alongside `skin`
+ * @param {number} [options.paintkitId] - the skin's own numeric paintkit id (not bundled anywhere in this repo yet — caller must already have it)
  * @returns {Promise<string|null>} null if the item name isn't in the schema
  */
 export async function pricedbUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber } = options;
+  const { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber, skin, condition, paintkitId } = options;
 
   const defindex = await resolveDefindex(name, crateNumber);
   if (defindex == null) return null;
 
-  const sku = buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber });
+  const sku = buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId });
   return `https://pricedb.io/item/${encodeURIComponent(sku.join(";"))}`;
 }
 
