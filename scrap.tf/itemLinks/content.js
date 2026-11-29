@@ -15,25 +15,15 @@ https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/scrap.tf/scrapH
 */
 
 import { COLOR_PANEL_BG, SITE_BRAND_COLORS } from "../../utils/constants/colors.js";
-import { ITEM_NAME_QUIRKS } from "../../utils/constants/itemNameQuirks.js";
-import { TF2_KS_SHEEN_IDS, TF2_KS_KILLSTREAKER_IDS } from "../../utils/constants/tf2Economy.js";
-import { steamMarketUrl, backpackStatsUrl, backpackClassifiedsUrl, mannCoStoreUrl, marketplaceTfUrl, merchantTfUrl, gladiatorTfUrl, pricedbUrl, liquidTfUrl, skinportUrl, crateTfUrl, loadoutTfUrl, wikiUrl } from "../../utils/itemLinks.js";
-import { getKnownCrateNumber, resolveDefindex, IS_CRATE_CASE_RE } from "../../utils/tf2ItemSchema.js";
-import { ksPrefixFor } from "../../utils/tf2ItemName.js";
+import { TF2_KS_SHEEN_IDS, TF2_KS_KILLSTREAKER_IDS, TF2_QUALITY, TF2_QUALITY_NAMES_BY_ID } from "../../utils/constants/tf2Economy.js";
+import { TF2_KILLSTREAK_TIERS_LONGEST_FIRST, TF2_NAME_WORDS } from "../../utils/constants/tf2ItemNames.js";
+import { applyNameCorrections, ksPrefixFor, parseSteamItemName } from "../../utils/tf2ItemName.js";
+import { SCRAP_TF_NAME_CORRECTIONS } from "../../utils/constants/scrapTfNames.js";
+import { steamMarketUrl, backpackStatsUrl, backpackClassifiedsUrl, mannCoStoreUrl, marketplaceTfUrl, merchantTfUrl, gladiatorTfUrl, pricedbUrl, liquidTfUrl, skinportUrl, crateTfUrl, loadoutTfUrl, wikiUrl, resolveItemLinks } from "../../utils/itemLinks.js";
+import { resolveCrateAttributes } from "../../utils/tf2ItemSchema.js";
 import { getUnusualEffectId } from "../../utils/unusualEffects.js";
 import { getSettings } from "../../utils/settings.js";
 import { loadIconSvg } from "../../utils/icons.js";
-
-// scrap.tf's own hover tooltip text drops diacritics for at least this
-// one item — it literally renders "Quackenbirdt" with no accent at all
-// (confirmed against backpack.tf/stntrading.eu, which do show it
-// correctly), so every link built from the tooltip text would inherit
-// the missing accent. Corrected right where the name is first read out
-// of the DOM, before anything downstream (URL builders, the modal's own
-// display name) ever sees it.
-const SCRAP_TF_NAME_CORRECTIONS = {
-  "Quackenbirdt": "Quäckenbirdt",
-};
 
 // A distinct accent color per destination site, so the row reads as a
 // set of different places rather than one undifferentiated button mass
@@ -158,9 +148,9 @@ export function addItemLinks() {
     const isUncraftItem = itemEl.classList.contains("uncraft") || isUncraftable();
     let displayName = itemName;
     if (ksPrefix && !displayName.includes(ksPrefix.trim())) displayName = ksPrefix + displayName;
-    if (isFestivized() && !displayName.includes("Festivized")) displayName = "Festivized " + displayName;
-    if (isUncraftItem && !displayName.includes("Non-Craftable") && !displayName.includes("Uncraftable")) {
-      displayName = "Non-Craftable " + displayName;
+    if (isFestivized() && !displayName.includes(TF2_NAME_WORDS.FESTIVIZED)) displayName = `${TF2_NAME_WORDS.FESTIVIZED} ${displayName}`;
+    if (isUncraftItem && !displayName.includes(TF2_NAME_WORDS.NON_CRAFTABLE) && !displayName.includes(TF2_NAME_WORDS.UNCRAFTABLE)) {
+      displayName = `${TF2_NAME_WORDS.NON_CRAFTABLE} ${displayName}`;
     }
     nameText.textContent = displayName;
     copyBtn.hidden = false;
@@ -219,7 +209,8 @@ export function addItemLinks() {
         titleDiv?.textContent ||
         ""
       ).trim();
-      const itemName = SCRAP_TF_NAME_CORRECTIONS[rawName] || rawName;
+      // scrap.tf drops accents/apostrophes from some names (e.g. "Quackenbirdt") — restored before anything uses it.
+      const itemName = applyNameCorrections(rawName, SCRAP_TF_NAME_CORRECTIONS);
 
       if (!itemName) return;
 
@@ -234,300 +225,83 @@ export function addItemLinks() {
 }
 
 /**
- * Reads the item's full set of attributes off both its CSS classes
- * (quality/killstreak tier/craftability — this page's DOM signal for
- * those, unlike every other itemLinks script here, which reads them out
- * of the name text alone) and the hover tooltip's own content text
- * (Festivized/Uncraftable/Effect/Sheen/Killstreaker — none of those are
- * part of the item's own name here either — see isFestivized()'s own
- * doc). `itemName` itself is only ever the tooltip title's raw text —
- * used here just to detect Australium/Strange Part (the two signals
- * that ARE baked into it) and as the base string every prefix below
- * gets stripped from.
- *
- * Every field is always present on the returned object — one this page
- * genuinely can't determine (there's no crate/case series number shown
- * here as literal text at all, only through the bundled fallback table
- * — see getKnownCrateNumber()'s own doc for why that means
- * isAmbiguousSeries is always false here) is `null` rather than
- * omitted. `festivized`/`ksSheen`/`ksKillstreaker` are extra fields
- * beyond the shared shape — this file's own Specific Bp Classifieds
- * link needs the sheen/killstreaker ids, and marketplace.tf/pricedb.io
- * need festivized as their own sku modifier, unlike every other
- * destination this file builds.
- *
- * @param {string} itemName - the hover tooltip's own title text
- * @param {Element} itemEl - the hovered/clicked item element (CSS classes)
- * @returns {Promise<{name: string, quality: string, craftable: boolean, ksTier: number|null, australium: boolean, effectId: string|null, effectName: string|null, crateNumber: number|null, isAmbiguousSeries: boolean, festivized: boolean, ksSheen: string|null, ksKillstreaker: string|null}>}
+ * @brief Parses a hovered scrap.tf item into the bare schema name plus every ItemLinkOptions attribute, from its CSS classes, tooltip title and tooltip content lines.
+ * @param itemName The hover tooltip's title text.
+ * @param itemEl The hovered/clicked item element.
+ * @return {Promise<{name: string, quality: string, craftable: boolean, ksTier: number, australium: boolean, festivized: boolean, effectId: (string|null), effectName: (string|null), crateNumber: (string|number|null), isAmbiguousSeries: boolean, ksSheen: (number|undefined), ksKillstreaker: (number|undefined)}>} The parsed attributes.
  */
 async function parseItemAttributes(itemName, itemEl) {
-  // A switch needs one case per class — which also fixes two bugs the
-  // old if-chain had from duplicated conditions: quality0 was checked
-  // twice ("Normal" then unconditionally overwritten to "Self Made",
-  // so Normal items were always mislabeled and real Self-Made items,
-  // quality id 9 not 0, were never detected), and quality14 likewise
-  // ("Haunted" then overwritten to "Collector's" — Haunted is quality
-  // id 13, not 14, so it was never actually reachable either way).
-  let quality = "Unique";
-  let effectName = null;
-  const qualityClass = [...itemEl.classList].find((c) => c.startsWith("quality"));
-  switch (qualityClass) {
-    case "quality0":
-      quality = "Normal";
-      break;
-    case "quality1":
-      quality = "Genuine";
-      break;
-    case "quality3":
-      quality = "Vintage";
-      break;
-    case "quality5":
-      quality = "Unusual";
-      effectName = getUnusualEffectName();
-      break;
-    case "quality6":
-      quality = "Unique";
-      break;
-    case "quality9":
-      quality = "Self-Made";
-      break;
-    case "quality11":
-      quality = "Strange";
-      break;
-    case "quality13":
-      quality = "Haunted";
-      break;
-    case "quality14":
-      quality = "Collector's";
-      break;
-  }
+  const qualityClass = [...itemEl.classList].find((c) => /^quality\d+$/.test(c));
+  const quality = TF2_QUALITY_NAMES_BY_ID[qualityClass?.slice("quality".length)] ?? TF2_QUALITY.UNIQUE;
+  const effectName = quality === TF2_QUALITY.UNUSUAL ? getUnusualEffectName() : null;
 
   const { tier: ksTier } = getKillstreakInfo(itemEl);
-  const ksSheen = getSheenName();
-  const ksKillstreaker = getKillstreakerName();
+  const sheenName = getSheenName();
+  const killstreakerName = getKillstreakerName();
   const craftable = !(itemEl.classList.contains("uncraft") || isUncraftable());
 
   const dataTitle = itemEl.getAttribute("data-title") || "";
-  const australium = itemName.includes("Australium") || dataTitle.includes("Australium");
+  const australium = itemName.includes(TF2_NAME_WORDS.AUSTRALIUM) || dataTitle.includes(TF2_NAME_WORDS.AUSTRALIUM);
 
-  const festivized = isFestivized();
-
-  // === STRANGE PART SAFEGUARD ===
-  const isStrangePart = /^Strange Part:/i.test(itemName);
-
-  // --- CLEAN NAME LOGIC ---
-  // Strip Festivized/killstreak-tier/quality prefixes from the front,
-  // repeatedly — items can stack more than one (e.g. "Collector's
-  // Festivized Professional Killstreak Beggar's Bazooka"), and a single
-  // one-shot regex only ever catches whichever one happens to be first.
-  let baseName = itemName;
-
-  if (!isStrangePart) {
-    const PREFIX_PATTERNS = [
-      /^Festivized\s+/i,
-      /^(?:Killstreak|Specialized Killstreak|Professional Killstreak)\s+/i,
-    ];
-    // Only strip the quality word if it's the one actually detected via
-    // the item's CSS class — some items (e.g. "Strange Count Transfer
-    // Tool") have a quality WORD baked into their literal name while
-    // their real TF2 quality is Unique. Blindly stripping any
-    // "Strange"/"Vintage"/"Collector's" text regardless of the item's
-    // real quality would wrongly cut real name text off those.
-    if (quality === "Strange" || quality === "Vintage" || quality === "Collector's") {
-      const escaped = quality.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      PREFIX_PATTERNS.push(new RegExp(`^${escaped}\\s+`, "i"));
-    }
-    let stripped = true;
-    while (stripped) {
-      stripped = false;
-      for (const pattern of PREFIX_PATTERNS) {
-        const next = baseName.replace(pattern, "");
-        if (next !== baseName) {
-          baseName = next;
-          stripped = true;
-        }
-      }
-    }
-  }
-
-  // Bare schema name — Australium also removed, not part of it the way
-  // the query-param-based links (next.backpack.tf stats, marketplace.tf,
-  // pricedb.io, liquid.tf, crate.tf) expect. buildLinks() below
-  // reconstructs baseName (Australium kept) separately for the
-  // destinations that want it baked back in as text (classic Bp Stats,
-  // merchant.tf/gladiator.tf, Steam Market, mannco.store, Wiki).
-  const name = baseName.replace(/^Australium /i, "");
-
-  // scrap.tf's tooltip title never shows a crate/case's series number as
-  // literal text the way backpack.tf's does, so this always goes through
-  // the bundled fallback table — same reasoning steamcommunity.com/
-  // itemLinks falls back to it for. Only ever resolves a name mapped to
-  // exactly one known series (see getKnownCrateNumber()'s own doc), so
-  // there's no way to tell a genuinely ambiguous multi-series name apart
-  // from an unmapped one from this page alone — isAmbiguousSeries is
-  // always false here.
-  const crateNumber = await getKnownCrateNumber(name).catch((err) => {
-    console.warn("[TF2Utils] crate series number lookup failed:", err);
-    return null;
-  }) ?? null;
-
-  // The tooltip's "Effect: <name>" line already gives the exact effect
-  // name reliably (unlike stntrading.eu/itemLinks, which has to guess it
-  // by scanning the item's whole display name for a substring match) —
-  // an exact-match reverse lookup against the same bundled effect data
-  // is enough to also resolve its numeric id, which liquid.tf's own slug
-  // wants (see liquidTfUrl()'s own doc).
+  const { name } = parseSteamItemName(itemName, quality);
+  const { crateNumber, isAmbiguousSeries } = await resolveCrateAttributes(itemName, name);
   const effectId = effectName ? await getUnusualEffectId(effectName) : null;
 
   return {
-    name, quality, craftable, ksTier, australium, effectId, effectName,
-    crateNumber, isAmbiguousSeries: false, festivized, ksSheen, ksKillstreaker,
+    name,
+    quality,
+    craftable,
+    ksTier,
+    australium,
+    festivized: isFestivized(),
+    effectId,
+    effectName,
+    crateNumber,
+    isAmbiguousSeries,
+    ksSheen: sheenName ? TF2_KS_SHEEN_IDS[sheenName] : undefined,
+    ksKillstreaker: killstreakerName ? TF2_KS_KILLSTREAKER_IDS[killstreakerName] : undefined,
   };
 }
 
-
 /**
- * Builds every reference link for the item — Bp Stats/loadout.tf/
- * Specific Bp Classifieds/mannco.store/skinport.com/marketplace.tf/
- * crate.tf/merchant.tf/gladiator.tf/pricedb.io/liquid.tf/Steam Market/
- * Wiki — as one array, all resolved together before anything renders.
- * @param {string} itemName - the hover tooltip's own title text
- * @param {Element} itemEl - the hovered/clicked item element
+ * @brief Builds every reference link for the hovered item from its parsed attributes.
+ * @param itemName The hover tooltip's title text.
+ * @param itemEl The hovered/clicked item element.
+ * @return {Promise<Array<{label: string, href: string}>>} The links that resolved to a URL.
  */
 async function buildLinks(itemName, itemEl) {
   const settings = await getSettings();
   const attrs = await parseItemAttributes(itemName, itemEl);
+  const options = { ...attrs, next: settings.bpTfVersion === "next" };
+  const { name, quality } = attrs;
 
-  const ksPrefix = ksPrefixFor(attrs.ksTier);
-  const festivizedPrefix = attrs.festivized ? "Festivized " : "";
-
-  // Steam Market and mannco.store don't have a separate craftability
-  // field — like Festivized/killstreak, "Non-Craftable" doesn't show up
-  // as literal text in the tooltip name at all (confirmed: Duck Journal's
-  // title is just "Duck Journal"), so it's added here from attrs.craftable.
-  // mannCoStoreUrl() converts "Non-Craftable" text into "uncraftable" in
-  // the slug itself.
-  const craftabilityPrefix = attrs.craftable ? "" : "Non-Craftable ";
-
-  // baseName: attrs.name with Australium re-added as text — needed for
-  // the destinations that want it baked in (classic Bp Stats,
-  // merchant.tf/gladiator.tf, Steam Market, mannco.store, Wiki), unlike
-  // the query-param-based ones, which take attrs.australium separately.
-  const baseName = attrs.australium ? `Australium ${attrs.name}` : attrs.name;
-
-  // Full descriptive name (Festivized + killstreak tier + item name) —
-  // Steam's own order is Festivized, then killstreak tier, then the item
-  // name. Used for classic Bp Stats, which takes craftability as its own
-  // separate URL field (craftable: attrs.craftable below) — Non-Craftable
-  // must NOT be baked into this one, or Bp Stats would end up saying it
-  // twice.
-  const fullDisplayName = festivizedPrefix + ksPrefix + baseName;
-  const craftableAwareDisplayName = craftabilityPrefix + fullDisplayName;
-
-  // A handful of items have confirmed, non-derivable naming quirks per
-  // destination site (e.g. C.A.P.P.E.R needs "The " on Steam Market —
-  // but only for the plain, no-killstreak version — and mannco.store
-  // uses the short name "Capper" instead). See utils/constants/itemNameQuirks.js.
-  const quirk = ITEM_NAME_QUIRKS[baseName];
-
-  const steamMarketName = quirk?.steamMarketOmitsNonCraftablePrefix
-    ? fullDisplayName
-    : quirk?.steamMarketNeedsThePrefix && !ksPrefix && !baseName.startsWith("The ")
-      ? craftabilityPrefix + festivizedPrefix + `The ${baseName}`
-      : craftableAwareDisplayName;
-
-  // mannco.store wants the Unusual effect name prepended (Steam's own
-  // item name never includes it) — skip the link if we couldn't find one.
-  // Non-Unusual: pass quality straight through, steamMarketUrl()/mannCoStoreUrl()
-  // add the quality word themselves if fullDisplayName's missing it.
-  const manncoBaseName = quirk?.manncoStoreName ?? baseName;
-  const manncoDisplayName = quirk?.manncoStoreNeedsThePrefix && !ksPrefix && !manncoBaseName.startsWith("The ")
-    ? craftabilityPrefix + festivizedPrefix + `The ${manncoBaseName}`
-    : craftabilityPrefix + festivizedPrefix + ksPrefix + manncoBaseName;
-
-  // crateTfUrl() itself has no "is this actually a crate" check — it
-  // trusts the caller. Without this gate, any non-craftable non-crate
-  // item (e.g. "Non-Craftable Duck Journal") would still resolve a real
-  // defindex and get a bogus ".../uncraftable" crate.tf link, since
-  // attrs.crateNumber == null but craftable is false either way — same
-  // bug already fixed in backpack.tf oldUI/newUI with this same check.
-  const looksLikeCrate = IS_CRATE_CASE_RE.test(attrs.name) && !/\bkey\b/i.test(attrs.name);
-
-  // Resolved as its own step (not inline in the array below) since it
-  // needs this extra gate check, not just craftable/crateNumber like
-  // the others — kept here, rather than pushed after the array, so the
-  // crate.tf button still lands in its usual spot in the row.
-  let crateTfHref = null;
-  if (looksLikeCrate && (attrs.crateNumber != null || !attrs.craftable)) {
-    crateTfHref = await crateTfUrl(attrs.name, undefined, { crateNumber: attrs.crateNumber, craftable: attrs.craftable })
-      .catch((err) => { console.warn("[TF2Utils] crate.tf link failed:", err); return null; });
-  }
-
-  // loadout.tf only ever applies to Unusuals with a resolved effect —
-  // resolved as its own step since it needs a defindex lookup, not
-  // just attrs like most of the array below.
-  let loadoutTfHref = null;
-  if (attrs.quality === "Unusual" && attrs.effectId) {
-    const defindex = await resolveDefindex(attrs.name).catch((err) => {
-      console.warn("[TF2Utils] loadout.tf defindex lookup failed:", err);
-      return null;
-    });
-    if (defindex != null) loadoutTfHref = loadoutTfUrl(defindex, attrs.effectId);
-  }
-
-  const links = [
-    // Single "Bp Stats" button, following the popup's "Default bp.tf
-    // version" setting — classic and next.backpack.tf need genuinely
-    // different fields (see backpackStatsUrl()'s own doc), so both are
-    // still built, just only one is ever shown.
-    { label: "Bp Stats", href: settings.bpTfVersion === "next"
-        ? backpackStatsUrl(attrs.name, attrs.quality, { craftable: attrs.craftable, ksTier: attrs.ksTier, australium: attrs.australium, next: true })
-        : backpackStatsUrl(fullDisplayName, attrs.quality, { craftable: attrs.craftable }) },
-    { label: "loadout.tf", href: loadoutTfHref },
-    // The one destination here with sheen/killstreaker search filters,
-    // so it's the only place those are worth resolving to their numeric
-    // ids at all.
-    { label: "Specific Bp Classifieds", href: backpackClassifiedsUrl(attrs.name, attrs.quality, {
-        craftable: attrs.craftable,
-        australium: attrs.australium,
-        ksTier: attrs.ksTier,
-        ksSheen: attrs.ksSheen ? TF2_KS_SHEEN_IDS[attrs.ksSheen] : undefined,
-        ksKillstreaker: attrs.ksKillstreaker ? TF2_KS_KILLSTREAKER_IDS[attrs.ksKillstreaker] : undefined,
-        next: settings.bpTfVersion === "next",
-      }) },
-    { label: "mannco.store", href: attrs.quality === "Unusual"
-        ? (attrs.effectName ? mannCoStoreUrl(baseName, undefined, { effectName: attrs.effectName }) : null)
-        : mannCoStoreUrl(manncoDisplayName, attrs.quality) },
-    { label: "skinport.com", href: attrs.quality === "Unusual"
-        ? null
-        : skinportUrl(craftabilityPrefix + festivizedPrefix + ksPrefix + baseName, attrs.quality) },
-    { label: "marketplace.tf", href: await marketplaceTfUrl(attrs.name, attrs.quality, {
-        craftable: attrs.craftable, ksTier: attrs.ksTier, australium: attrs.australium, festivized: attrs.festivized,
-      }).catch((err) => { console.warn("[TF2Utils] marketplace.tf link failed:", err); return null; }) },
-    { label: "crate.tf", href: crateTfHref },
-    { label: "merchant.tf", href: merchantTfUrl(fullDisplayName, attrs.quality, { craftable: attrs.craftable, crateNumber: attrs.crateNumber ?? undefined }) },
-    { label: "gladiator.tf", href: gladiatorTfUrl(fullDisplayName, attrs.quality, { craftable: attrs.craftable, crateNumber: attrs.crateNumber ?? undefined }) },
-    { label: "pricedb.io", href: await pricedbUrl(attrs.name, attrs.quality, {
-        craftable: attrs.craftable, ksTier: attrs.ksTier, australium: attrs.australium, festivized: attrs.festivized, crateNumber: attrs.crateNumber ?? undefined,
-      }).catch((err) => { console.warn("[TF2Utils] pricedb.io link failed:", err); return null; }) },
-    { label: "liquid.tf", href: await liquidTfUrl(attrs.name, attrs.quality, {
-        craftable: attrs.craftable, ksTier: attrs.ksTier, australium: attrs.australium,
-        effectId: attrs.effectId ?? undefined, effectName: attrs.effectName ?? undefined,
-        crateNumber: attrs.crateNumber ?? undefined, isAmbiguousSeries: attrs.isAmbiguousSeries,
-      }).catch((err) => { console.warn("[TF2Utils] liquid.tf link failed:", err); return null; }) },
-    { label: "Steam Market", href: steamMarketUrl(steamMarketName, attrs.quality) },
-    { label: "Wiki", href: settings.showWikiLink ? wikiUrl(baseName) : null },
-  ].filter((link) => link.href);
-
-  return links;
+  return resolveItemLinks([
+    { label: "Bp Stats", href: backpackStatsUrl(name, quality, options) },
+    { label: "loadout.tf", href: loadoutTfUrl(name, quality, options) },
+    { label: "Specific Bp Classifieds", href: backpackClassifiedsUrl(name, quality, options) },
+    { label: "mannco.store", href: mannCoStoreUrl(name, quality, options) },
+    { label: "skinport.com", href: skinportUrl(name, quality, options) },
+    { label: "marketplace.tf", href: marketplaceTfUrl(name, quality, options) },
+    { label: "crate.tf", href: crateTfUrl(name, quality, options) },
+    { label: "merchant.tf", href: merchantTfUrl(name, quality, options) },
+    { label: "gladiator.tf", href: gladiatorTfUrl(name, quality, options) },
+    { label: "pricedb.io", href: pricedbUrl(name, quality, options) },
+    { label: "liquid.tf", href: liquidTfUrl(name, quality, options) },
+    { label: "Steam Market", href: steamMarketUrl(name, quality, options) },
+    { label: "Wiki", href: settings.showWikiLink ? wikiUrl(name, quality, options) : null },
+  ]);
 }
 
-/** Killstreak tier prefix + numeric tier from an item's CSS classes — shared by updateModal() (display name) and parseItemAttributes() (URL building). */
+/**
+ * @brief Reads an item's killstreak tier from its "killstreak<tier>" CSS class.
+ * @param itemEl The hovered/clicked item element.
+ * @return {{prefix: string, tier: number}} The tier's name prefix (e.g. "Professional Killstreak ") and number; `{prefix: "", tier: 0}` when it has none.
+ */
 function getKillstreakInfo(itemEl) {
-  if (itemEl.classList.contains("killstreak3")) return { prefix: "Professional Killstreak ", tier: 3 };
-  if (itemEl.classList.contains("killstreak2")) return { prefix: "Specialized Killstreak ", tier: 2 };
-  if (itemEl.classList.contains("killstreak1")) return { prefix: "Killstreak ", tier: 1 };
-  return { prefix: "", tier: 0 };
+  const tier = TF2_KILLSTREAK_TIERS_LONGEST_FIRST
+    .map((entry) => entry.tier)
+    .find((t) => itemEl.classList.contains(`killstreak${t}`)) ?? 0;
+  return { prefix: ksPrefixFor(tier), tier };
 }
 
 /**
@@ -550,7 +324,7 @@ function getHoverContentEl() {
  */
 function isFestivized() {
   const contentEl = getHoverContentEl();
-  return contentEl ? contentEl.textContent.includes("Festivized") : false;
+  return contentEl ? contentEl.textContent.includes(TF2_NAME_WORDS.FESTIVIZED) : false;
 }
 
 /**
@@ -561,7 +335,7 @@ function isFestivized() {
  */
 function isUncraftable() {
   const contentEl = getHoverContentEl();
-  return contentEl ? contentEl.textContent.includes("Uncraftable") : false;
+  return contentEl ? contentEl.textContent.includes(TF2_NAME_WORDS.UNCRAFTABLE) : false;
 }
 
 /** Hover tooltip content as plain text — <br> converted to newlines, every other tag stripped, shared by every single-line extractor below. */

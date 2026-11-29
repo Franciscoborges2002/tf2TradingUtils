@@ -44,7 +44,7 @@ https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer
 */
 
 import { SITE_BRAND_COLORS } from "../../utils/constants/colors.js";
-import { TF2_APPID, TF2_CONTEXTID, TF2_QUALITY_NAMES } from "../../utils/constants/tf2Economy.js";
+import { TF2_APPID, TF2_CONTEXTID } from "../../utils/constants/tf2Economy.js";
 import {
   backpackStatsUrl,
   backpackHistoryUrl,
@@ -54,15 +54,14 @@ import {
   steamMarketUrl,
   skinportUrl,
   crateTfUrl,
+  resolveItemLinks,
 } from "../../utils/itemLinks.js";
 import {
-  getKnownCrateNumber,
-  resolveCrateSeries,
+  resolveCrateAttributes,
   CRATE_NUMBER_RE,
-  IS_CRATE_CASE_RE,
   getItemNameByDefindex,
 } from "../../utils/tf2ItemSchema.js";
-import { ksPrefixFor } from "../../utils/tf2ItemName.js";
+import { parseSteamItemName } from "../../utils/tf2ItemName.js";
 import { getSettings } from "../../utils/settings.js";
 
 const LINK_ACCENTS = {
@@ -77,12 +76,6 @@ const LINK_ACCENTS = {
 };
 
 const GROUP_ID = "tf2utils-trade-action-links";
-
-// parseItemAttributes()'s own quality-word check — Normal/Unusual/Unique
-// excluded, since those are handled separately there (Unusual has its
-// own check, Unique is the default, Normal isn't baked into names at
-// all here).
-const QUALITY_WORDS = TF2_QUALITY_NAMES.filter((q) => q !== "Normal" && q !== "Unusual" && q !== "Unique");
 
 export function addItemLinks() {
   const observer = new MutationObserver(() => processActionMenu());
@@ -132,19 +125,22 @@ function getAssetId(viewInventoryLink) {
 }
 
 /**
- * The item's raw display name — market_hash_name (quality/killstreak-
- * tier/Non-Craftable/Festivized/Australium text baked in) when the
- * item has a Community Market link, otherwise the bare schema name
- * reverse-looked-up from the Wiki link's defindex (currency items:
- * see the file header for why they have no Market link at all).
+ * @brief Resolves the open menu's item name — its market_hash_name from the Market link, else (currency) the schema name from the Wiki link's defindex.
+ * @param viewMarketLink The menu's "View in Community Market" link, or null.
+ * @param wikiLink The menu's Wiki link, or null.
+ * @return {Promise<{itemName: string, marketName: (string|null)}|null>} The name, plus the market_hash_name when there is one; null when neither link identifies the item.
  */
 async function resolveItemName(viewMarketLink, wikiLink) {
   const marketHref = viewMarketLink?.getAttribute("href") || "";
-  if (marketHref) return decodeURIComponent(marketHref.split("/").pop() || "");
+  if (marketHref) {
+    const marketName = decodeURIComponent(marketHref.split("/").pop() || "");
+    return marketName ? { itemName: marketName, marketName } : null;
+  }
 
   const defindexMatch = (wikiLink?.getAttribute("href") || "").match(/[?&]id=(\d+)/);
   if (!defindexMatch) return null;
-  return getItemNameByDefindex(defindexMatch[1]);
+  const schemaName = await getItemNameByDefindex(defindexMatch[1]);
+  return schemaName ? { itemName: schemaName, marketName: null } : null;
 }
 
 function processActionMenu() {
@@ -167,7 +163,7 @@ function processActionMenu() {
   removeInjectedGroups();
 
   resolveItemName(viewMarketLink, wikiLink)
-    .then((itemName) => (itemName ? buildLinks(itemName, assetId) : []))
+    .then((resolved) => (resolved ? buildLinks(resolved.itemName, resolved.marketName, assetId) : []))
     .then((links) => {
       if (!links.length) return;
 
@@ -199,166 +195,42 @@ function makeLinkBtn({ label, href }) {
 }
 
 /**
- * Parses market_hash_name down to the bare schema name plus the
- * attributes the query-param-based links need. Steam bakes Non-
- * Craftable/Festivized/killstreak-tier/quality/Australium text
- * directly into it, in that order — same approach as
- * steamcommunity.com/itemLinks's parseItemAttributes().
- *
- * Every field is always present on the returned object — one this menu
- * genuinely can't determine (there's no Unusual effect name exposed
- * here at all) is `null` rather than omitted, so callers/other scripts
- * can tell "no value" apart from "field not implemented here" at a
- * glance. `festivized` is an extra field beyond the shared shape:
- * marketplace.tf's sku needs it as its own modifier (buildTf2Sku() in
- * utils/itemLinks.js), unlike every other destination this file builds.
- *
- * @param {string} itemName
- * @returns {Promise<{name: string, quality: string, craftable: boolean, ksTier: number|null, australium: boolean, effectId: null, effectName: null, crateNumber: string|null, isAmbiguousSeries: boolean, festivized: boolean}>}
+ * @brief Parses a market_hash_name (or schema name, for currency) into the bare schema name plus every ItemLinkOptions attribute this menu can provide — it exposes no Unusual effect.
+ * @param itemName The item's market_hash_name, e.g. "Non-Craftable Strange Professional Killstreak Rocket Launcher".
+ * @return {Promise<{name: string, quality: string, craftable: boolean, ksTier: (number|null), australium: boolean, festivized: boolean, effectId: null, effectName: null, crateNumber: (string|number|null), isAmbiguousSeries: boolean}>} The parsed attributes.
  */
 async function parseItemAttributes(itemName) {
-  const fullDisplayName = itemName.replace(CRATE_NUMBER_RE, "");
-  let name = fullDisplayName.trim();
+  const parsed = parseSteamItemName(itemName.replace(CRATE_NUMBER_RE, ""));
+  const { crateNumber, isAmbiguousSeries } = await resolveCrateAttributes(itemName, parsed.name);
 
-  const isNonCraftable = name.startsWith("Non-Craftable ");
-  if (isNonCraftable) name = name.slice("Non-Craftable ".length);
-
-  const festivized = name.startsWith("Festivized ");
-  if (festivized) name = name.slice("Festivized ".length);
-
-  let ksTier = null;
-  if (name.startsWith("Professional Killstreak ")) {
-    ksTier = 3;
-    name = name.slice("Professional Killstreak ".length);
-  } else if (name.startsWith("Specialized Killstreak ")) {
-    ksTier = 2;
-    name = name.slice("Specialized Killstreak ".length);
-  } else if (name.startsWith("Killstreak ")) {
-    ksTier = 1;
-    name = name.slice("Killstreak ".length);
-  }
-
-  let quality = "Unique";
-  const matchedQuality = QUALITY_WORDS.find((q) => name.startsWith(`${q} `));
-  if (matchedQuality) {
-    quality = matchedQuality;
-    name = name.slice((matchedQuality + " ").length);
-  } else if (name.startsWith("Unusual ")) {
-    quality = "Unusual";
-    name = name.slice("Unusual ".length);
-  }
-
-  const australium = name.startsWith("Australium ");
-  if (australium) name = name.slice("Australium ".length);
-
-  // crateNumber: whichever number the name's own text shows
-  // (isAmbiguousSeries true, matching stntrading.eu/itemLinks's
-  // parseItemAttributes() convention — see that function's own doc for
-  // why this isn't the same "ambiguous" resolveCrateSeries() checks
-  // for), else the bundled fallback table's single-series match if it
-  // has one. bp.tf stats/marketplace.tf/crate.tf all want it whenever
-  // known, not just for ambiguous names — mannco.store/skinport.com are
-  // the exception, resolved separately in buildLinks() below.
-  const crateMatch = itemName.match(CRATE_NUMBER_RE);
-  const isAmbiguousSeries = crateMatch != null;
-  const crateNumber = crateMatch ? crateMatch[1] : (await getKnownCrateNumber(name)) ?? null;
-
-  return { name, quality, craftable: !isNonCraftable, ksTier, australium, effectId: null, effectName: null, crateNumber, isAmbiguousSeries, festivized };
+  return { ...parsed, effectId: null, effectName: null, crateNumber, isAmbiguousSeries };
 }
 
-async function buildLinks(itemName, assetId) {
+/**
+ * @brief Builds every reference link for the item whose action menu is open.
+ * @param itemName The item's market_hash_name, or its schema name for currency.
+ * @param marketName The market_hash_name when the item has a Market link, else null.
+ * @param assetId The item's Steam asset id.
+ * @return {Promise<Array<{label: string, href: string}>>} The links that resolved to a URL.
+ */
+async function buildLinks(itemName, marketName, assetId) {
   const settings = await getSettings();
-
-  const fullDisplayName = itemName.replace(CRATE_NUMBER_RE, "");
   const attrs = await parseItemAttributes(itemName);
+  const options = { ...attrs, marketName: marketName ?? undefined, next: settings.bpTfVersion === "next" };
+  const { name, quality } = attrs;
 
-  // mannco.store/skinport.com only want the crate number for ambiguous
-  // multi-series names — a different, stricter check than
-  // attrs.isAmbiguousSeries above (whether the page's text showed a
-  // number at all), so resolved separately here, same as
-  // stntrading.eu/itemLinks does. Cheap sync check first —
-  // resolveCrateSeries() does the same CRATE_NUMBER_RE test internally
-  // before its own (async) ambiguity lookup, but doing it here too
-  // means most items (no crate number at all) never enter that async
-  // function in the first place.
-  const { crateNumber: crateNumberFromText, isAmbiguous } = CRATE_NUMBER_RE.test(itemName)
-    ? await resolveCrateSeries(itemName, attrs.name)
-    : { crateNumber: null, isAmbiguous: false };
-  const ambiguousCrateNumber = isAmbiguous ? crateNumberFromText : undefined;
+  // Steam's native Market link breaks on a "#" (see the file header), so
+  // ours is only added for those names — otherwise it'd duplicate it.
+  const nativeMarketLinkBroken = itemName.includes("#");
 
-  // Gates crate.tf below — crateTfUrl() itself has no "is this actually
-  // a crate" check, it trusts the caller.
-  const looksLikeCrate = IS_CRATE_CASE_RE.test(attrs.name) && !/\bkey\b/i.test(attrs.name);
-
-  // craftable goes through the `craftable` option everywhere in this
-  // file (bp.tf stats/stntrading.eu/marketplace.tf/crate.tf all already
-  // get it that way) — mannco.store/skinport.com are no exception:
-  // "Non-Craftable " is stripped from the name here so it's the
-  // `craftable` option alone signaling it, not text baked into the name.
-  const craftableAwareName = fullDisplayName.replace(/^Non-Craftable\s+/i, "");
-
-  const stnName = itemName
-    .replace(/^Non-Craftable\s+/i, "")
-    .replace(/Festivized\s+/i, "")
-    .replace(/(?:Professional Killstreak|Specialized Killstreak|Killstreak)\s+/i, "");
-
-  // crate.tf only has pages for crates/cases. crateTfUrl() itself has no
-  // "is this actually a crate" check — it trusts the caller: any
-  // non-craftable item at all (e.g. "Non-Craftable Duck Journal") would
-  // otherwise resolve a real defindex and get a bogus ".../uncraftable"
-  // crate.tf link, since attrs.crateNumber would be null but craftable
-  // is false either way.
-  const crateTfHref = looksLikeCrate && (attrs.crateNumber != null || !attrs.craftable)
-    ? await crateTfUrl(attrs.name, undefined, { crateNumber: attrs.crateNumber, craftable: attrs.craftable })
-        .catch((err) => { console.warn("[TF2Utils] crate.tf link failed:", err); return null; })
-    : null;
-
-  const links = [
-    // Single "bp.tf stats"/"bp.tf history" pair, following the popup's
-    // "Default bp.tf version" setting. The crate-number-as-trailing-
-    // path-segment trick (effectId below) only exists on classic
-    // backpack.tf's stats URL shape — next.backpack.tf's query-param one
-    // has no equivalent (see backpackStatsUrl()'s own doc), so the next
-    // variant is just less precise for crates, same gap as everywhere
-    // else next.backpack.tf is used.
-    { label: "bp.tf stats", href: settings.bpTfVersion === "next"
-        ? backpackStatsUrl(attrs.name, attrs.quality, {
-            craftable: attrs.craftable, ksTier: attrs.ksTier, australium: attrs.australium, next: true,
-          })
-        : backpackStatsUrl(ksPrefixFor(attrs.ksTier) + (attrs.australium ? "Australium " : "") + attrs.name, attrs.quality, {
-            craftable: attrs.craftable,
-            effectId: attrs.crateNumber ?? undefined,
-          }) },
-    {
-      label: "bp.tf history",
-      href: assetId ? backpackHistoryUrl(assetId, { next: settings.bpTfVersion === "next" }) : null,
-    },
-    { label: "stntrading.eu", href: stnTradingUrl(stnName, undefined, { craftable: attrs.craftable, isAmbiguousSeries: isAmbiguous }) },
-    {
-      label: "mannco.store",
-      href: attrs.quality === "Unusual"
-        ? null // no reliable Unusual effect name available from this menu
-        : mannCoStoreUrl(craftableAwareName, attrs.quality, { craftable: attrs.craftable, crateNumber: ambiguousCrateNumber }),
-    },
-    {
-      label: "skinport.com",
-      href: attrs.quality === "Unusual"
-        ? null // same reasoning as mannco.store above
-        : skinportUrl(craftableAwareName, attrs.quality, { craftable: attrs.craftable, crateNumber: ambiguousCrateNumber }),
-    },
-    // Only for names Steam's own (unescaped) Market link would mangle
-    // — see the file header for why. Everything else already has a
-    // working native link, so this would just be a redundant duplicate.
-    attrs.isAmbiguousSeries ? { label: "Steam Market", href: steamMarketUrl(itemName) } : null,
-    {
-      label: "marketplace.tf",
-      href: await marketplaceTfUrl(attrs.name, attrs.quality, {
-        craftable: attrs.craftable, ksTier: attrs.ksTier, australium: attrs.australium, festivized: attrs.festivized,
-        crateNumber: attrs.crateNumber ?? undefined,
-      }).catch((err) => { console.warn("[TF2Utils] marketplace.tf link failed:", err); return null; }),
-    },
-    { label: "crate.tf", href: crateTfHref },
-  ].filter((link) => link?.href);
-
-  return links;
+  return resolveItemLinks([
+    { label: "bp.tf stats", href: backpackStatsUrl(name, quality, options) },
+    { label: "bp.tf history", href: backpackHistoryUrl(assetId, options) },
+    { label: "stntrading.eu", href: stnTradingUrl(name, quality, options) },
+    { label: "mannco.store", href: mannCoStoreUrl(name, quality, options) },
+    { label: "skinport.com", href: skinportUrl(name, quality, options) },
+    { label: "Steam Market", href: nativeMarketLinkBroken ? steamMarketUrl(name, quality, options) : null },
+    { label: "marketplace.tf", href: marketplaceTfUrl(name, quality, options) },
+    { label: "crate.tf", href: crateTfUrl(name, quality, options) },
+  ]);
 }

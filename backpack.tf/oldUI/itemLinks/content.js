@@ -19,15 +19,22 @@ https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/old
 */
 
 import { SITE_BRAND_COLORS } from "../../../utils/constants/colors.js";
-import { TF2_QUALITY_IDS, TF2_QUALITY_NAMES } from "../../../utils/constants/tf2Economy.js";
-import { TF2_CURRENCY } from "../../../utils/tf2Currency.js";
-import { mannCoStoreUrl, stnTradingUrl, skinportUrl, crateTfUrl, loadoutTfUrl } from "../../../utils/itemLinks.js";
-import { resolveCrateSeries, resolveDefindex, CRATE_NUMBER_RE, IS_CRATE_CASE_RE } from "../../../utils/tf2ItemSchema.js";
+import { TF2_QUALITY, TF2_QUALITY_NAMES_BY_ID } from "../../../utils/constants/tf2Economy.js";
+import { TF2_AUSTRALIUM_TEXT_RE, TF2_FESTIVIZED_TEXT_RE } from "../../../utils/constants/tf2ItemNames.js";
+import {
+  mannCoStoreUrl,
+  stnTradingUrl,
+  skinportUrl,
+  crateTfUrl,
+  loadoutTfUrl,
+  scrapTfKeysUrl,
+  quicksellStoreKeysUrl,
+  cobraTfKeysUrl,
+  resolveItemLinks,
+} from "../../../utils/itemLinks.js";
+import { resolveCrateAttributes, CRATE_NUMBER_RE, IS_CRATE_CASE_RE } from "../../../utils/tf2ItemSchema.js";
+import { parseSteamItemName } from "../../../utils/tf2ItemName.js";
 import { getEffectsData } from "../../../utils/unusualEffects.js";
-
-const QUALITY_NAMES_BY_ID = Object.fromEntries(
-  Object.entries(TF2_QUALITY_IDS).map(([name, id]) => [id, name])
-);
 
 const LINK_ACCENTS = {
   "mannco.store": SITE_BRAND_COLORS.manncoStore,
@@ -40,22 +47,13 @@ const LINK_ACCENTS = {
   "loadout.tf": SITE_BRAND_COLORS.loadoutTf,
 };
 
-// backpack.tf's own stats page for one specific crate series (e.g.
-// /stats/Unique/Salvaged%20Mann%20Co.%20Supply%20Crate/Tradable/Craftable/30)
-// doesn't repeat that series number as literal text in the item's own
-// popover title there — unlike everywhere else (classifieds, search,
-// listings), where it does — since the number's already implicit from
-// viewing that specific page. For a multi-series name (e.g. "Salvaged
-// Mann Co. Supply Crate" spans series 30/40/50, all sharing one bundled
-// schema defindex), that leaves no way to tell which series is being
-// viewed from the popover text alone — the page's own URL is the only
-// place left carrying it, so this reads it from there, but only when
-// the popover being processed is actually for this exact item (not
-// some other item's popover elsewhere on the same stats page). Only
-// ever called for items IS_CRATE_CASE_RE already flagged as a
-// crate/case, so it doesn't need its own separate "is this even a
-// crate" guard.
+/**
+ * @brief Reads a crate's series number from the current backpack.tf stats page URL, whose popover title doesn't repeat it.
+ * @param fullDisplayName The popover title without any crate suffix.
+ * @return The series number when this is that crate's own stats page (e.g. /stats/Unique/Salvaged%20Mann%20Co.%20Supply%20Crate/Tradable/Craftable/30), else null.
+ */
 function getCrateNumberFromStatsUrl(fullDisplayName) {
+  if (!IS_CRATE_CASE_RE.test(fullDisplayName)) return null;
   const match = location.pathname.match(/^\/stats\/[^/]+\/([^/]+)\/[^/]+\/[^/]+\/(\d+)\/?$/);
   if (!match) return null;
   const [, nameSegment, numberSegment] = match;
@@ -150,196 +148,73 @@ async function processPopoverInner(popover) {
 }
 
 /**
- * Parses the popover title down to the bare schema name (no quality,
- * killstreak tier, Australium, Non-Craftable, or crate number — all
- * those become separate fields).
- *
- * The Classifieds link (when present) is the reliable source for
- * quality/craftable/killstreak tier/effect id, AND the bare schema name
- * itself — backpack.tf already parsed all of it server-side there, read
- * off its own query params instead of re-deriving them from text
- * (confirmed live: "item=Flamehawk" for a popover titled "Crystal Crown
- * Flamehawk" — already the exact bare name, no text-stripping needed,
- * and correctly excludes the Unusual effect name baked into the title;
- * "particle=365" for that same item's Crystal Crown effect). Currency
- * items (Scrap/Reclaimed/Refined Metal) can't be listed on Classifieds
- * at all though, so their popover has no such link; those fall back to
- * text-based detection, the one signal still available.
- *
- * Every field is always present on the returned object — one this
- * popover genuinely can't determine is `null` rather than omitted, so
- * callers/other scripts can tell "no value" apart from "field not
- * implemented here" at a glance.
- *
- * @param {string} itemName
- * @param {Element} content - the popover's ".popover-content" element
- * @returns {Promise<{name: string, quality: string, craftable: boolean, ksTier: number|null, australium: boolean, effectId: string|null, effectName: string|null, crateNumber: string|null, isAmbiguousSeries: boolean}>}
+ * @brief Parses a classic backpack.tf item popover into the bare schema name plus every ItemLinkOptions attribute — from its Classifieds search link's query params when present (bare name, quality, craftability, killstreak tier, effect), else from the title text.
+ * @param itemName The popover title, e.g. "Crystal Crown Flamehawk".
+ * @param content The popover's ".popover-content" element.
+ * @return {Promise<{name: string, quality: string, craftable: boolean, ksTier: (number|null), australium: boolean, festivized: boolean, effectId: (string|null), effectName: (string|null), crateNumber: (string|number|null), isAmbiguousSeries: boolean}>} The parsed attributes.
  */
 async function parseItemAttributes(itemName, content) {
   const fullDisplayName = itemName.replace(CRATE_NUMBER_RE, "");
+  const fromText = parseSteamItemName(fullDisplayName);
 
   const searchLink = content.querySelector('#popover-search-links a[href*="/classifieds?"]');
-  let quality = "Unique";
-  let craftable = !/^Non-Craftable\b/i.test(fullDisplayName);
-  let ksTier = /\bProfessional Killstreak\b/i.test(fullDisplayName) ? 3
-    : /\bSpecialized Killstreak\b/i.test(fullDisplayName) ? 2
-    : /\bKillstreak\b/i.test(fullDisplayName) ? 1
-    : null;
-  let itemParam = null;
-  let particleId = null;
-  if (searchLink) {
-    const params = new URL(searchLink.href).searchParams;
-    const qualityId = Number(params.get("quality"));
-    quality = QUALITY_NAMES_BY_ID[qualityId] || "Unique";
-    craftable = params.get("craftable") !== "-1";
-    if (params.has("killstreak_tier")) {
-      const tier = Number(params.get("killstreak_tier"));
-      ksTier = tier || null;
-    }
-    if (params.has("particle")) {
-      particleId = Number(params.get("particle")) || null;
-    }
-    itemParam = params.get("item");
-  }
+  const params = searchLink ? new URL(searchLink.href).searchParams : new URLSearchParams();
 
-  const australium = /\bAustralium\b/i.test(fullDisplayName);
+  const name = params.get("item") || fromText.name;
+  const quality = TF2_QUALITY_NAMES_BY_ID[params.get("quality")] ?? fromText.quality;
+  const craftable = params.has("craftable") ? params.get("craftable") !== "-1" : fromText.craftable;
+  const ksTier = params.has("killstreak_tier") ? (Number(params.get("killstreak_tier")) || null) : fromText.ksTier;
+  const effect = await findEffectByParticleId(quality === TF2_QUALITY.UNUSUAL ? params.get("particle") : null);
+  const crate = await resolveCrateAttributes(itemName, name);
+  const crateNumberFromUrl = getCrateNumberFromStatsUrl(fullDisplayName);
 
-  // crateNumber/isAmbiguousSeries: crateTfUrl() itself has no "is this
-  // actually a crate" check — it trusts the caller — so this is only
-  // ever resolved for names IS_CRATE_CASE_RE already flags, same gate
-  // buildLinks() below uses before calling crateTfUrl().
-  let crateNumber = null;
-  let isAmbiguousSeries = false;
-  const looksLikeCrate = IS_CRATE_CASE_RE.test(fullDisplayName) && !/\bkey\b/i.test(fullDisplayName);
-  if (looksLikeCrate) {
-    const bareName = fullDisplayName.replace(/^Non-Craftable\s+/i, "");
-    ({ crateNumber, isAmbiguous: isAmbiguousSeries } = await resolveCrateSeries(itemName, bareName));
-    if (crateNumber == null) {
-      // Stats-page fallback — only ever fires for ambiguous multi-series
-      // families whose own stats page doesn't repeat the number in the title.
-      const fromUrl = getCrateNumberFromStatsUrl(fullDisplayName);
-      if (fromUrl != null) { crateNumber = fromUrl; isAmbiguousSeries = true; }
-    }
-  }
-
-  // Bare schema name — the Classifieds link's own "item" param when
-  // available (see this function's own doc for why that's preferred).
-  // Currency items have no Classifieds link at all, so those still fall
-  // back to stripping Non-Craftable/Festivized/killstreak/Australium
-  // text, then the quality word itself (only shown as text for
-  // non-Unique/non-Unusual qualities, matching Steam's own display
-  // convention).
-  let name = itemParam;
-  if (!name) {
-    name = fullDisplayName
-      .replace(/^Non-Craftable\s+/i, "")
-      .replace(/Festivized\s+/i, "")
-      .replace(/(?:Professional Killstreak|Specialized Killstreak|Killstreak)\s+/i, "")
-      .replace(/\bAustralium\s+/i, "");
-    if (quality !== "Unique" && quality !== "Unusual") {
-      for (const q of TF2_QUALITY_NAMES) {
-        if (name.startsWith(q + " ")) { name = name.slice((q + " ").length); break; }
-      }
-    }
-  }
-
-  // effectId/effectName: reverse-looked-up from the Classifieds link's
-  // own "particle" param against the same bundled effect data every
-  // other itemLinks script uses — a name-only match isn't needed here
-  // since the numeric id is already known directly.
-  let effectId = null;
-  let effectName = null;
-  if (quality === "Unusual" && particleId != null) {
-    const effectData = await getEffectsData();
-    const match = effectData[particleId];
-    effectId = match?.id ?? String(particleId);
-    effectName = match?.name ?? null;
-  }
-
-  return { name, quality, craftable, ksTier, australium, effectId, effectName, crateNumber, isAmbiguousSeries };
+  return {
+    name,
+    quality,
+    craftable,
+    ksTier,
+    australium: TF2_AUSTRALIUM_TEXT_RE.test(fullDisplayName),
+    festivized: TF2_FESTIVIZED_TEXT_RE.test(fullDisplayName),
+    effectId: effect?.id ?? null,
+    effectName: effect?.name ?? null,
+    crateNumber: crate.crateNumber ?? crateNumberFromUrl,
+    isAmbiguousSeries: crate.isAmbiguousSeries,
+  };
 }
 
 /**
- * Builds every reference link for the item — mannco.store/stntrading.eu/
- * skinport.com/crate.tf (crates/cases only)/loadout.tf (Unusuals only) —
- * as one array, all resolved together before anything renders.
+ * @brief Looks up an Unusual effect by its particle id in the bundled effect data.
+ * @param particleId The effect's particle id (e.g. "365"), or null.
+ * @return {Promise<{id: string, name: (string|null)}|null>} The effect — name null when the id isn't in the bundled data — or null when there's no particle id.
+ */
+async function findEffectByParticleId(particleId) {
+  const id = Number(particleId);
+  if (!particleId || !Number.isFinite(id)) return null;
+
+  const effectData = await getEffectsData();
+  return { id: effectData[id]?.id ?? String(id), name: effectData[id]?.name ?? null };
+}
+
+/**
+ * @brief Builds every extra reference link for the popover's item from its parsed attributes.
+ * @param itemName The popover title.
+ * @param content The popover's ".popover-content" element.
+ * @return {Promise<Array<{label: string, href: string}>>} The links that resolved to a URL.
  */
 async function buildLinks(itemName, content) {
-  const fullDisplayName = itemName.replace(CRATE_NUMBER_RE, "");
   const attrs = await parseItemAttributes(itemName, content);
-  const isUnusual = attrs.quality === "Unusual";
-  const ambiguousCrateNumber = attrs.isAmbiguousSeries ? attrs.crateNumber : undefined;
+  const { name, quality } = attrs;
 
-  // mannco.store/skinport.com both want the full descriptive name
-  // (quality/killstreak/Festivized text baked in) — exactly what the
-  // popover title already is, minus "Non-Craftable " (craftableAwareName),
-  // which goes through `craftable` instead so this doesn't depend on
-  // that text being there.
-  const craftableAwareName = fullDisplayName.replace(/^Non-Craftable\s+/i, "");
-
-  // crate.tf needs a network fetch (defindex lookup) and only has pages
-  // for crates/cases — resolved as its own step (not inline in the array
-  // below) since it needs this extra gate check, not just
-  // crateNumber/craftable like the others.
-  const looksLikeCrate = IS_CRATE_CASE_RE.test(fullDisplayName) && !/\bkey\b/i.test(fullDisplayName);
-  const crateTfHref = (looksLikeCrate && (attrs.crateNumber != null || !attrs.craftable))
-    ? await crateTfUrl(attrs.name, undefined, { crateNumber: attrs.crateNumber, craftable: attrs.craftable })
-        .catch((err) => { console.warn("[TF2Utils] crate.tf link failed:", err); return null; })
-    : null;
-
-  // loadout.tf only ever applies to Unusuals with a resolved effect —
-  // resolved as its own step since it needs a defindex lookup, not
-  // just attrs like most of the array below.
-  let loadoutTfHref = null;
-  if (isUnusual && attrs.effectId) {
-    const defindex = await resolveDefindex(attrs.name).catch((err) => {
-      console.warn("[TF2Utils] loadout.tf defindex lookup failed:", err);
-      return null;
-    });
-    if (defindex != null) loadoutTfHref = loadoutTfUrl(defindex, attrs.effectId);
-  }
-
-  // stntrading.eu keeps a crate's case/series number as part of the
-  // name (unlike mannco.store/skinport.com, which only want it for
-  // ambiguous multi-series names — see resolveCrateSeries()) and has no
-  // separate item page per Festivized variant or killstreak tier, so
-  // both stay stripped from its own name too.
-  const stnName = itemName
-    .replace(/^Non-Craftable\s+/i, "")
-    .replace(/Festivized\s+/i, "")
-    .replace(/(?:Professional Killstreak|Specialized Killstreak|Killstreak)\s+/i, "");
-
-  const links = [
-    {
-      label: "mannco.store",
-      // Steam's own item name never includes the effect (it's a
-      // separate field, see parseItemAttributes()'s own doc) but
-      // mannco.store's slug wants it prepended — same convention
-      // stntrading.eu/itemLinks uses for this same exception. Only
-      // switched in once an effect name's actually known, so this
-      // never goes from "a link" to "no link" — an Unusual with no
-      // resolved effect name still falls back to the same link this
-      // always built before.
-      href: isUnusual && attrs.effectName
-        ? mannCoStoreUrl(`Unusual ${attrs.name}`, undefined, { effectName: attrs.effectName })
-        : mannCoStoreUrl(craftableAwareName, attrs.quality, { craftable: attrs.craftable, crateNumber: ambiguousCrateNumber }),
-    },
-    { label: "stntrading.eu", href: stnTradingUrl(stnName, undefined, { craftable: attrs.craftable, isAmbiguousSeries: attrs.isAmbiguousSeries }) },
-    { label: "skinport.com", href: skinportUrl(craftableAwareName, attrs.quality, { craftable: attrs.craftable, crateNumber: ambiguousCrateNumber }) },
-    { label: "crate.tf", href: crateTfHref },
-    { label: "loadout.tf", href: loadoutTfHref },
-  ].filter((link) => link.href);
-
-  // scrap.tf/quicksell.store/cobra.tf all have no per-item page — each
-  // one's own keys market page is the one static exception worth
-  // linking to directly.
-  if (TF2_CURRENCY.keys.nameRe.test(fullDisplayName)) {
-    links.push({ label: "scrap.tf", href: "https://scrap.tf/keys" });
-    links.push({ label: "quicksell.store", href: "https://quicksell.store/keys" });
-    links.push({ label: "cobra.tf", href: "https://cobra.tf/keys" });
-  }
-
-  return links;
+  return resolveItemLinks([
+    { label: "mannco.store", href: mannCoStoreUrl(name, quality, attrs) },
+    { label: "stntrading.eu", href: stnTradingUrl(name, quality, attrs) },
+    { label: "skinport.com", href: skinportUrl(name, quality, attrs) },
+    { label: "crate.tf", href: crateTfUrl(name, quality, attrs) },
+    { label: "loadout.tf", href: loadoutTfUrl(name, quality, attrs) },
+    { label: "scrap.tf", href: scrapTfKeysUrl(name, quality, attrs) },
+    { label: "quicksell.store", href: quicksellStoreKeysUrl(name, quality, attrs) },
+    { label: "cobra.tf", href: cobraTfKeysUrl(name, quality, attrs) },
+  ]);
 }
 
 function makeLinkBtn({ label, href }) {
