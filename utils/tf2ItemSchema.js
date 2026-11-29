@@ -204,3 +204,19 @@ export async function resolveCrateSeries(rawText, bareName) {
 
   return { crateNumber: match[1], isAmbiguous: await isAmbiguousCrateName(bareName) };
 }
+
+/**
+ * @brief Resolves a crate/case's series number and whether its name spans several series — the number from the shown text first, the bundled table as fallback.
+ * @param rawText Full name as shown, "#N"/"Series #N" suffix included or not.
+ * @param bareName Bare schema name, matching tf2ItemDefindexes.json's keys.
+ * @return {Promise<{crateNumber: (string|number|null), isAmbiguousSeries: boolean}>} The crate attributes; `{crateNumber: null, isAmbiguousSeries: false}` for anything that isn't a crate/case.
+ */
+export async function resolveCrateAttributes(rawText, bareName) {
+  if (typeof bareName !== "string" || !IS_CRATE_CASE_RE.test(bareName) || /\bkey\b/i.test(bareName)) {
+    return { crateNumber: null, isAmbiguousSeries: false };
+  }
+
+  const match = String(rawText ?? "").match(CRATE_NUMBER_RE);
+  const crateNumber = match ? match[1] : await getKnownCrateNumber(bareName);
+  return { crateNumber: crateNumber ?? null, isAmbiguousSeries: await isAmbiguousCrateName(bareName) };
+}

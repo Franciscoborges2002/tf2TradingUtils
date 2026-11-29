@@ -1,4 +1,5 @@
 import { loadIconSvg } from "../../utils/icons.js";
+import { TF2_NAME_WORDS } from "../../utils/constants/tf2ItemNames.js";
 
 /**
  * Adds a small copy icon right after the item's <h1> title (instead of
@@ -107,12 +108,12 @@ function injectStyles() {
  * @returns the item name without the unimportant words
  */
 function removeNonImportantWords(itemName) {
-  if (itemName.startsWith("The")) {
-    itemName = itemName.replace(/The /g, "");
+  if (itemName.startsWith(TF2_NAME_WORDS.THE)) {
+    itemName = itemName.replaceAll(`${TF2_NAME_WORDS.THE} `, "");
   }
 
-  if (itemName.startsWith("Non-Craftable")) {
-    itemName = itemName.replace(/Non-Craftable /g, "");
+  if (itemName.startsWith(TF2_NAME_WORDS.NON_CRAFTABLE)) {
+    itemName = itemName.replaceAll(`${TF2_NAME_WORDS.NON_CRAFTABLE} `, "");
   }
 
   return itemName;

@@ -17,6 +17,7 @@
  */
 
 import { COLOR_ACCENT } from "../../../utils/constants/colors.js";
+import { isUnusualWithUnknownEffect } from "../../../utils/tf2ItemName.js";
 
 const BTN_CLASS = "tf2utils-oco-btn";
 
@@ -34,11 +35,7 @@ function getListingItemName(li) {
 
 /** True when a buy order can't be safely matched by name alone. */
 function isRiskyBuyOrder(infoEl, itemName) {
-  if (
-    itemName.includes("Unusual") &&
-    !itemName.includes("Haunted Metal Scrap") &&
-    !itemName.includes("Horseless Headless Horsemann's Headtaker")
-  ) {
+  if (isUnusualWithUnknownEffect(itemName)) {
     return true; // generic unusual buy order — effect unknown, can't match safely
   }
 
