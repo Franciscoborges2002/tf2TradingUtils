@@ -1,6 +1,6 @@
 # steamcommunity.com Extensions
 
-[changeLogs](./changeLog.md)
+[changeLogs](./CHANGELOG.md)
 
 | Name       | What it does                                                          | Link                        | Change log                             |
 | ---------- | --------------------------------------------------------------------- | --------------------------- | -------------------------------------- |
@@ -10,7 +10,7 @@
 | groupTradeItems | Group the same items and show a counter. | [steamLinks](./groupTradeItems/) | [changeLog](./groupTradeItems/CHANGELOG.md) |
 | inventoryCurrencyCounter | Shows a live keys/metal/Earbuds count and total value for your TF2 inventory. | [inventoryCurrencyCounter](./inventoryCurrencyCounter/) | [changeLog](./inventoryCurrencyCounter/CHANGELOG.md) |
 | itemDescriptionToggle | Adds a button to hide/show an item's description text in the inventory item info panel. | [itemDescriptionToggle](./itemDescriptionToggle/) | [changeLog](./itemDescriptionToggle/CHANGELOG.md) |
-| itemLinks     | Shows item links in a player's inventory.    | [itemLinks](./itemLinks/)     | [changeLog](./itemLinks/CHANGELOG.md)     |
+| itemLinks     | Shows Steam Market, mannco.store, skinport.com, stntrading.eu, bp.tf stats/history, loadout.tf (Unusuals), marketplace.tf and crate.tf (crates/cases) links for the selected inventory item, plus a "List on backpack.tf" button on your own tradable items. | [itemLinks](./itemLinks/)     | [changeLog](./itemLinks/CHANGELOG.md)     |
 | inventoryFetchBridge | MAIN-world script that observes (without duplicating) the inventory page's own item-data requests, for unusualEffectBackground's grid-cell support. | [inventoryFetchBridge](./inventoryFetchBridge/) | [changeLog](./inventoryFetchBridge/CHANGELOG.md) |
 | profileLinks | Show usefull external tf2 realted websites links of an steam account, plus the same for the trade partner on each entry of the offers inbox/sent and trade history pages. | [profileLinks](./profileLinks/) | [changeLog](./profileLinks/CHANGELOG.md) |
 | tradeOfferCurrency | Shows a two-column currency total (one side per trade party) for each trade on the offers inbox/sent and trade history pages. | [tradeOfferCurrency](./tradeOfferCurrency/) | [changeLog](./tradeOfferCurrency/CHANGELOG.md) |
