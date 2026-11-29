@@ -34,6 +34,7 @@
 import { isTf2InventoryActive } from "../../utils/steamInventory.js";
 import { UnusualIds } from "../../utils/UnusualIds.js";
 import { getSettings } from "../../utils/settings.js";
+import { TF2_QUALITY } from "../../utils/constants/tf2Economy.js";
 
 // ─────────────────────────────────────────────────────────────
 // Grid-cell (inventory tile) backgrounds. Tiles carry no effect-name
@@ -162,7 +163,7 @@ function hasUnusualTag(container) {
     .replace(/^Tags:\s*/, "")
     .split(",")
     .map((t) => t.trim())
-    .includes("Unusual");
+    .includes(TF2_QUALITY.UNUSUAL);
 }
 
 /**

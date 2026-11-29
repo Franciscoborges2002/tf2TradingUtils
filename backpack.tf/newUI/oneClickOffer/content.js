@@ -36,6 +36,7 @@
 
 import { COLOR_ACCENT } from "../../../utils/constants/colors.js";
 import { TF2_APPID, TF2_CONTEXTID } from "../../../utils/constants/tf2Economy.js";
+import { isUnusualWithUnknownEffect } from "../../../utils/tf2ItemName.js";
 
 const BTN_CLASS = "tf2utils-oco-btn";
 
@@ -103,11 +104,7 @@ function addButtonToListing(listingEl) {
   } else {
     const itemName = getListingItemName(listingEl);
     if (!itemName) return false;
-    if (
-      itemName.includes("Unusual") &&
-      !itemName.includes("Haunted Metal Scrap") &&
-      !itemName.includes("Horseless Headless Horsemann's Headtaker")
-    ) {
+    if (isUnusualWithUnknownEffect(itemName)) {
       return false; // generic unusual buy order — effect unknown, can't match safely
     }
     url.searchParams.set("tf2u_item_name", itemName);

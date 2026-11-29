@@ -1,560 +1,271 @@
 /**
- * Shared builders for external TF2 item-info URLs (Steam Market,
- * backpack.tf, stntrading.eu, the TF2 Wiki), so every site's content
- * script produces the same URL shapes instead of each hand-rolling
- * its own string concatenation.
+ * Shared builders for external TF2 item-info URLs. Every item builder
+ * takes `(name, quality, options)`: `name` is the bare schema name, and
+ * `options` is the item's parsed ItemLinkOptions. Builders return null
+ * (or resolve to null) when there's no usable link.
  *
- * Each site keeps its own item name/quality/craftability parsing —
- * that part depends on whatever markup that particular site renders —
- * and just calls these with the normalized result. Defindex/crate-series
- * *data* (the bundled schema, and the lookups over it) lives in
- * ./tf2ItemSchema.js instead — this file only builds URLs from an
- * already-resolved defindex/crate number, it doesn't resolve them itself.
+ * Only usable from files loaded as ES modules — see utils/constants/README.md.
  *
- * Every builder below takes the same three arguments — `(name, quality,
- * options)` — instead of each inventing its own shape (the state
- * before this: `quality` vs `qualityId`, `festive` vs "baked into
- * name", `sheen` vs `ksSheen`, steamMarketUrl()/wikiUrl() positional
- * while everyone else took one big object). `options` uses the same
- * field names everywhere something is shared (`craftable`, `effectId`,
- * `ksTier`, `festivized`, `ksSheen`, `ksKillstreaker`, `australium`,
- * `crateNumber`), but no builder requires every field — each only
- * reads the subset its own URL shape actually has room for (documented
- * on the function itself), and silently ignores the rest. A
- * destination with no separate field for something at all (e.g.
- * stntrading.eu has no killstreak/Australium field — that whole
- * descriptive name is one string) genuinely can't take that field via
- * `options`; its own doc says so. backpackSellUrl() and
- * postsTfSearchPayload() are the two exceptions — neither builds from
- * a single item's name/quality at all.
- *
- * Only usable from files loaded as ES modules (anything dynamically
- * imported via a router's content.js) — see utils/constants/README.md.
+ * @typedef {object} ItemLinkOptions
+ * @property {boolean} [craftable=true] - false for a Non-Craftable item
+ * @property {string} [marketName] - Steam's exact market listing name, when the page knows it
+ * @property {string|number} [effectId] - Unusual effect (particle) id
+ * @property {string} [effectName] - Unusual effect name; implies quality "Unusual" when `quality` is omitted
+ * @property {number} [ksTier] - killstreak tier: 1 Killstreak, 2 Specialized, 3 Professional
+ * @property {boolean} [festivized=false]
+ * @property {boolean} [australium=false]
+ * @property {string|number} [crateNumber] - crate/case series number
+ * @property {boolean} [isAmbiguousSeries] - the crate's name spans several series (isAmbiguousCrateName())
+ * @property {number} [ksSheen] - killstreak sheen id (TF2_KS_SHEEN_IDS)
+ * @property {number} [ksKillstreaker] - killstreaker effect id (TF2_KS_KILLSTREAKER_IDS)
+ * @property {string} [skin] - War Paint texture name
+ * @property {string} [condition] - War Paint wear tier
+ * @property {number} [paintkitId] - War Paint paintkit id
+ * @property {boolean} [next=false] - use next.backpack.tf instead of backpack.tf
+ * @property {string} [npc="spy"] - TF2 class loadout.tf renders the item on
  */
 
-import { TF2_APPID, TF2_QUALITY_IDS, TF2_WEAR_TIERS } from "./constants/tf2Economy.js";
+import { TF2_APPID, TF2_QUALITY, TF2_QUALITY_IDS, TF2_WEAR_TIERS } from "./constants/tf2Economy.js";
 import { ITEM_NAME_QUIRKS } from "./constants/itemNameQuirks.js";
-import { resolveDefindex, CRATE_NUMBER_RE } from "./tf2ItemSchema.js";
+import { resolveDefindex, CRATE_NUMBER_RE, IS_CRATE_CASE_RE } from "./tf2ItemSchema.js";
+import { ksPrefixFor } from "./tf2ItemName.js";
+import { TF2_CURRENCY } from "./tf2Currency.js";
+import {
+  TF2_NAME_WORDS,
+  TF2_NON_CRAFTABLE_PREFIX_RE,
+  TF2_UNUSUAL_PREFIX_RE,
+  TF2_FESTIVIZED_TEXT_RE,
+  TF2_KILLSTREAK_TEXT_RE,
+  TF2_AUSTRALIUM_TEXT_RE,
+  TF2_TAUNT_PREFIX_RE,
+  TF2_LEADING_THE_RE,
+  TF2_KEY_WORD_RE,
+} from "./constants/tf2ItemNames.js";
+import {
+  UNUSUAL_STYLE,
+  LOADOUT_TF_DEFAULT_NPC,
+  LOADOUT_TF_PROFILE_NAME,
+  LIQUID_TF_BASE62_ALPHABET,
+  STN_TRADING_HOME_URL,
+} from "./constants/itemLinkFormats.js";
 
-// encodeURIComponent() deliberately leaves "(" and ")" unescaped (valid
-// unreserved URL characters per spec) — but backpack.tf's own stats
-// URLs escape them regardless (confirmed live: a War Paint-skinned
-// weapon's wear condition, e.g. "Flower Power | Medi Gun
-// (Field-Tested)", needs "%28"/"%29" in the path segment).
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Splits a builder's raw input into the bare base name plus the qualifiers resolved from the options and any text baked into `name`.
+ * @param name Item name; a leading "Non-Craftable "/"Unusual "/effect name and a trailing "#N"/"Series #N" are stripped.
+ * @param quality Quality name, or null/undefined.
+ * @param options The caller's ItemLinkOptions.
+ * @return {{baseName: string, quality: (string|undefined), craftable: boolean, crateNumber: (string|number|undefined), crateSuffix: string, effectName: (string|undefined)}|null} The normalized item, or null when `name` is empty or not a string.
+ * @throws {TypeError} When `quality` isn't a string/null/undefined, or `options` isn't an object.
+ */
+function normalizeItemInput(name, quality, options) {
+  if (quality != null && typeof quality !== "string") {
+    throw new TypeError(`quality must be a string, got: ${typeof quality}`);
+  }
+  if (options === null || typeof options !== "object") {
+    throw new TypeError(`options must be an object, got: ${options === null ? "null" : typeof options}`);
+  }
+  if (typeof name !== "string") return null;
+
+  let baseName = name.trim();
+  if (!baseName) return null;
+
+  const crateMatch = baseName.match(CRATE_NUMBER_RE);
+  const crateSuffix = crateMatch ? baseName.slice(crateMatch.index) : "";
+  if (crateMatch) baseName = baseName.slice(0, crateMatch.index).trim();
+
+  const isNonCraftableText = TF2_NON_CRAFTABLE_PREFIX_RE.test(baseName);
+  if (isNonCraftableText) baseName = baseName.replace(TF2_NON_CRAFTABLE_PREFIX_RE, "");
+
+  const effectName = typeof options.effectName === "string" && options.effectName.trim()
+    ? options.effectName.trim()
+    : undefined;
+
+  let resolvedQuality = quality ?? undefined;
+  if ((resolvedQuality == null || resolvedQuality === TF2_QUALITY.UNUSUAL) && TF2_UNUSUAL_PREFIX_RE.test(baseName)) {
+    baseName = baseName.replace(TF2_UNUSUAL_PREFIX_RE, "");
+    resolvedQuality = TF2_QUALITY.UNUSUAL;
+  }
+  if (resolvedQuality == null && effectName) resolvedQuality = TF2_QUALITY.UNUSUAL;
+
+  const isUnusual = resolvedQuality === TF2_QUALITY.UNUSUAL;
+  if (isUnusual && effectName && baseName.toLowerCase().startsWith(`${effectName.toLowerCase()} `)) {
+    baseName = baseName.slice(effectName.length).trim();
+  }
+
+  return {
+    baseName,
+    quality: resolvedQuality,
+    craftable: options.craftable !== false && !isNonCraftableText,
+    crateNumber: options.crateNumber ?? (crateMatch ? crateMatch[1] : undefined),
+    crateSuffix,
+    effectName: isUnusual ? effectName : undefined,
+  };
+}
+
+/**
+ * @brief Builds the text for a name's quality slot, following one destination's Unusual style.
+ * @param baseName The normalized base name; a quality word already in it isn't repeated.
+ * @param quality Quality name, or undefined.
+ * @param effectName Unusual effect name, or undefined.
+ * @param unusualStyle One of UNUSUAL_STYLE's values.
+ * @return The quality-slot text, or "" when nothing belongs there.
+ * @throws {RangeError} When `unusualStyle` isn't one of UNUSUAL_STYLE's values.
+ */
+function composeQualityText(baseName, quality, effectName, unusualStyle) {
+  if (!quality || quality === TF2_QUALITY.UNIQUE) return "";
+  if (quality !== TF2_QUALITY.UNUSUAL) {
+    return baseName.startsWith(`${quality} `) ? "" : quality;
+  }
+
+  switch (unusualStyle) {
+    case UNUSUAL_STYLE.QUALITY_WORD:
+      return TF2_QUALITY.UNUSUAL;
+    case UNUSUAL_STYLE.EFFECT_ONLY:
+      return effectName ?? "";
+    case UNUSUAL_STYLE.EFFECT_THEN_WORD:
+      return effectName ? `${effectName} ${TF2_QUALITY.UNUSUAL}` : TF2_QUALITY.UNUSUAL;
+    case UNUSUAL_STYLE.WORD_THEN_EFFECT:
+      return effectName ? `${TF2_QUALITY.UNUSUAL} ${effectName}` : TF2_QUALITY.UNUSUAL;
+    case UNUSUAL_STYLE.OMITTED:
+      return "";
+    default:
+      throw new RangeError(`unknown Unusual style: ${unusualStyle}`);
+  }
+}
+
+/**
+ * @brief Lists the Festivized/killstreak-tier/Australium words that go between the quality slot and the base name, skipping any already in the name.
+ * @param baseName The normalized base name.
+ * @param options The caller's ItemLinkOptions (reads festivized, ksTier, australium).
+ * @param include Which of the three words the destination uses; each defaults to true.
+ * @return The words to insert, in Steam's order; empty when none apply.
+ */
+function composeModifierWords(baseName, options, { festivized = true, killstreak = true, australium = true } = {}) {
+  const words = [];
+  if (festivized && options.festivized && !TF2_FESTIVIZED_TEXT_RE.test(baseName)) words.push(TF2_NAME_WORDS.FESTIVIZED);
+
+  const ksText = ksPrefixFor(options.ksTier).trim();
+  if (killstreak && ksText && !TF2_KILLSTREAK_TEXT_RE.test(baseName)) words.push(ksText);
+
+  if (australium && options.australium && !TF2_AUSTRALIUM_TEXT_RE.test(baseName)) words.push(TF2_NAME_WORDS.AUSTRALIUM);
+  return words;
+}
+
+/**
+ * @brief Reports whether an item has a killstreak tier, from its options or its name text.
+ * @param baseName The normalized base name.
+ * @param options The caller's ItemLinkOptions (reads ksTier).
+ * @return True when the item has any killstreak tier.
+ */
+function hasKillstreakTier(baseName, options) {
+  return Boolean(ksPrefixFor(options.ksTier)) || TF2_KILLSTREAK_TEXT_RE.test(baseName);
+}
+
+/**
+ * @brief Joins non-empty name parts with single spaces.
+ * @param parts Name parts; empty strings are skipped.
+ * @return The joined name.
+ */
+function joinNameParts(parts) {
+  return parts.filter(Boolean).join(" ");
+}
+
+/**
+ * @brief Prepends "The " to a name unless it already starts with it.
+ * @param name The name to prefix.
+ * @return The name with exactly one leading "The ".
+ */
+function addThePrefix(name) {
+  return TF2_LEADING_THE_RE.test(name) ? name : `${TF2_NAME_WORDS.THE} ${name}`;
+}
+
+/**
+ * @brief Decides whether a site that normally drops a crate's series number keeps it for this item.
+ * @param crateNumber The resolved crate number, or undefined.
+ * @param options The caller's ItemLinkOptions (reads isAmbiguousSeries, crateNumber).
+ * @return True when the series number belongs in the URL.
+ */
+function shouldKeepSeriesNumber(crateNumber, options) {
+  if (crateNumber == null) return false;
+  if (typeof options.isAmbiguousSeries === "boolean") return options.isAmbiguousSeries;
+  return options.crateNumber != null;
+}
+
+/**
+ * @brief Reports whether an item name is a crate or case (keys excluded).
+ * @param baseName The normalized base name.
+ * @return True for a crate/case name, e.g. "Mann Co. Supply Crate"; false for "Mann Co. Supply Crate Key".
+ */
+function isCrateOrCase(baseName) {
+  return IS_CRATE_CASE_RE.test(baseName) && !TF2_KEY_WORD_RE.test(baseName);
+}
+
+/**
+ * @brief Percent-encodes one classic backpack.tf path segment, "(" and ")" included.
+ * @param value The raw segment text.
+ * @return The encoded segment.
+ */
 function encodeBpTfSegment(value) {
   return encodeURIComponent(value).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"));
 }
 
 /**
- * Steam Market and mannco.store both key off the item's full descriptive
- * name — quality word included (e.g. "Strange Australium Flame Thrower",
- * "Genuine Short Circuit") — unlike backpack.tf's stats page, which takes
- * quality as its own separate field. Some sites' DOM doesn't always show
- * the quality word as literal text in the name (Genuine in particular),
- * so this prepends it if it's missing rather than assuming it's there.
- * Internal helper — every builder that takes a `quality` applies this
- * itself, callers don't need to call it.
+ * @brief Applies ITEM_NAME_QUIRKS' backpack.tf casing fix, keeping a "Festive " prefix in front.
+ * @param baseName The normalized base name.
+ * @return The name as backpack.tf spells it.
  */
-function ensureQualityPrefix(name, quality) {
-  const trimmed = name.trim();
-  if (!quality || quality === "Unique" || quality === "Unusual") return trimmed;
-  return trimmed.startsWith(`${quality} `) ? trimmed : `${quality} ${trimmed}`;
+function applyBackpackNameQuirk(baseName) {
+  const festivePrefix = baseName.startsWith(`${TF2_NAME_WORDS.FESTIVE} `) ? `${TF2_NAME_WORDS.FESTIVE} ` : "";
+  const bareName = baseName.slice(festivePrefix.length);
+  return festivePrefix + (ITEM_NAME_QUIRKS[bareName]?.backpackName ?? bareName);
 }
 
 /**
- * Steam Community Market listing for an item.
- * @param {string} name - item name (quality prefix present or not)
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures the name starts with this quality word
+ * @brief Slugifies text: lowercase, every run of non-alphanumerics to one "-", edges trimmed.
+ * @param text The text to slugify.
+ * @return The slug.
  */
-export function steamMarketUrl(name, quality) {
-  const fullName = ensureQualityPrefix(name, quality);
-  return `https://steamcommunity.com/market/listings/${TF2_APPID}/${encodeURIComponent(fullName)}`;
-}
-
-/**
- * TF2 Wiki page for an item.
- * @param {string} name - item name (quality prefix present or not)
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures the name starts with this quality word — same reasoning as steamMarketUrl()
- */
-export function wikiUrl(name, quality) {
-  const fullName = ensureQualityPrefix(name, quality);
-  return `https://wiki.teamfortress.com/wiki/${encodeURIComponent(fullName)}`;
-}
-
-/**
- * backpack.tf (or next.backpack.tf) stats page for an item.
- *
- * The two sites use genuinely different URL shapes for this page —
- * classic backpack.tf is path-segment based; next.backpack.tf is
- * query-param based. Confirmed against a real next.backpack.tf URL:
- * "Bone-Chilling Bonanza Case" #142 ->
- * https://next.backpack.tf/stats?item=Bone-Chilling+Bonanza+Case&quality=Unique&priceindex=142
- * — `quality` is sent as its name, not the numeric id classic/classifieds
- * use, crate/case series number DOES have an equivalent here after all
- * (`priceindex`, sharing that one param with Unusual effect id the same
- * way classic shares one trailing path segment for both), and every
- * filter param is only included when it's not the "no filter" default —
- * no `tradable` at all, `craftable` only when non-craftable (a literal
- * boolean "false", not classic's -1/1), `killstreakTier` only when set.
- * Neither variant has a separate
- * Festivized field or page at all — confirmed live: a Festivized item's
- * stats link should land on the plain item's page, so `festivized` isn't
- * read here even though `options` carries it for other builders; bake
- * killstreak tier into `name` for classic instead (see that param's own
- * doc) if it applies.
- *
- * A War Paint-skinned ("Decorated") weapon is its own separate case,
- * confirmed against a real next.backpack.tf URL — "Isotope Flower Power
- * Medi Gun (Field-Tested)" ->
- * https://next.backpack.tf/stats?item=Medi%20Gun&quality=Decorated%20Weapon&craftable=true&texture=Flower%20Power&wearTier=Field-Tested&priceindex=702
- * — on next, `item` stays the bare weapon name, `quality` is sent as
- * the literal string "Decorated Weapon" (not whatever `quality` was
- * passed in — the Unusual-ness of it lives in `priceindex` alone, same
- * slot as any other effect id), and the skin/wear go in their own
- * `texture`/`wearTier` params. Classic has no such fields — the skin
- * and wear bake into the name segment instead, confirmed against a real
- * classic URL for that same item: "Flower Power | Medi Gun
- * (Field-Tested)" ->
- * https://backpack.tf/stats/Unusual/Flower%20Power%20%7C%20Medi%20Gun%20%28Field-Tested%29/Tradable/Craftable/702
- * (quality stays "Unusual" there, unlike next).
- *
- * @param {string} name - base item name, no quality/Non-Craftable prefix. For classic backpack.tf (no `next`), bake any killstreak-tier prefix ("Killstreak ", "Specialized Killstreak ", "Professional Killstreak ") into this directly — the classic URL has no separate field for it.
- * @param {string} [quality="Unique"]
- * @param {object} [options]
- * @param {boolean} [options.craftable=true]
- * @param {string|number} [options.effectId] - Unusual effect id, appended as a trailing path segment on classic, `priceindex` on next. Shares that same slot with `crateNumber` below — pass whichever one actually applies to this item, never both.
- * @param {string|number} [options.crateNumber] - crate/case series number — same slot `effectId` uses (an item is never both Unusual and a crate): trailing path segment on classic, `priceindex` on next
- * @param {number} [options.ksTier] - killstreak tier. Classic backpack.tf expects it baked into `name` instead; on next, only appended to the query when truthy
- * @param {boolean} [options.australium] - only ever sent when true (matches the confirmed-working link, which omits it otherwise)
- * @param {string} [options.skin] - War Paint texture name, e.g. "Flower Power" — see doc above for how this changes both branches
- * @param {string} [options.condition] - wear tier name, e.g. "Field-Tested" — only meaningful alongside `skin`
- * @param {boolean} [options.next=false] - use next.backpack.tf instead of backpack.tf
- */
-export function backpackStatsUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, effectId, crateNumber, ksTier, australium, skin, condition, next = false } = options;
-
-  if (next) {
-    const effectiveQuality = skin ? "Decorated Weapon" : quality;
-    let url = `https://next.backpack.tf/stats?item=${encodeURIComponent(name)}&quality=${encodeURIComponent(effectiveQuality)}`;
-    if (!craftable) url += `&craftable=false`;
-    if (ksTier) url += `&killstreakTier=${ksTier}`;
-    if (australium) url += `&australium=1`;
-    if (skin) url += `&texture=${encodeURIComponent(skin)}`;
-    if (condition) url += `&wearTier=${encodeURIComponent(condition)}`;
-    const priceindex = effectId ?? crateNumber;
-    if (priceindex != null) url += `&priceindex=${priceindex}`;
-    return url;
-  }
-
-  const fullName = skin ? `${skin} | ${name}${condition ? ` (${condition})` : ""}` : name;
-  const craftSegment = craftable ? "Craftable" : "Non-Craftable";
-  let url = `https://backpack.tf/stats/${encodeBpTfSegment(quality)}/${encodeBpTfSegment(fullName)}/Tradable/${craftSegment}`;
-  const trailingSegment = effectId ?? crateNumber;
-  if (trailingSegment != null) url += `/${trailingSegment}`;
-  return url;
-}
-
-/**
- * backpack.tf (or next.backpack.tf) classifieds search for an item.
- * Unlike the stats page, this is query-param based — quality is sent
- * as its numeric id, resolved from `quality` internally (same as every
- * other numeric-quality destination here), not something the caller
- * looks up itself.
- *
- * Sheen/killstreaker are both numeric ids and use the exact same param
- * name ("sheen"/"killstreaker") on both classic and next.backpack.tf —
- * no `next`-branching needed for these two, unlike killstreak tier's
- * param name. Confirmed against two real URLs: classic
- * ".../classifieds?item=Ambassador&quality=11&tradable=1&craftable=1&australium=1&killstreak_tier=3&killstreaker=2003&sheen=3"
- * (Killstreaker: Cerebral Discharge, Sheen: Manndarin) and next
- * ".../classifieds?itemName=Ambassador&quality=11&australium=1&killstreakTier=3&sheen=1&killstreaker=2005"
- * (Sheen: Team Shine, Killstreaker: Flames) — same ids either way (2005
- * = Flames in both), confirming one shared numbering, not two.
- *
- * `ksSheen`/`ksKillstreaker` are passed through independently of
- * `ksTier` — real Specialized (tier 2) items only ever have a sheen,
- * real Professional (tier 3) ones always have both, but that's a fact
- * about the item, not something this function should enforce: a
- * caller that only managed to parse one of the two off its page
- * should still get a URL for what it has, not be forced to supply
- * both or neither.
- *
- * No confirmed Festivized filter param exists for this page yet
- * (nothing in either real URL above sets one) — `festivized` in
- * `options` is intentionally not read here until one is confirmed live.
- *
- * @param {string} name - item name (classic backpack.tf strips the Australium prefix itself, so pass it without "Australium ")
- * @param {string} [quality="Unique"]
- * @param {object} [options]
- * @param {boolean} [options.craftable=true]
- * @param {boolean} [options.australium] - omitted from the query entirely when not given
- * @param {number} [options.ksTier=0]
- * @param {number} [options.ksSheen] - killstreak sheen id (Specialized/Professional Killstreak only) — omitted entirely when not given
- * @param {number} [options.ksKillstreaker] - killstreaker effect id (Professional Killstreak only) — omitted entirely when not given
- * @param {boolean} [options.next=false] - use next.backpack.tf instead of backpack.tf
- */
-export function backpackClassifiedsUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, australium, ksTier = 0, ksSheen, ksKillstreaker, next = false } = options;
-  const qualityId = TF2_QUALITY_IDS[quality] ?? TF2_QUALITY_IDS.Unique;
-
-  const base = next ? "https://next.backpack.tf/classifieds" : "https://backpack.tf/classifieds";
-  const itemParam = next ? "itemName" : "item";
-  const ksParam = next ? "killstreakTier" : "killstreak_tier";
-  const craftParam = craftable ? 1 : -1;
-
-  let url = `${base}?${itemParam}=${encodeURIComponent(name)}&quality=${qualityId}&tradable=1&craftable=${craftParam}`;
-  if (australium != null) url += `&australium=${australium ? 1 : -1}`;
-  url += `&${ksParam}=${ksTier}`;
-  if (ksSheen != null) url += `&sheen=${ksSheen}`;
-  if (ksKillstreaker != null) url += `&killstreaker=${ksKillstreaker}`;
-  return url;
-}
-
-/**
- * stntrading.eu item page.
- *
- * Unlike every other builder here, stntrading.eu's URL has no separate
- * field for quality/killstreak/Australium/Festivized at all — the
- * whole descriptive name (quality word, killstreak tier text,
- * Festivized, Australium, all baked in by the caller) is one string,
- * so only `name` and `craftable` do anything here; `quality` still
- * gets applied via ensureQualityPrefix() (same as every other builder)
- * in case the caller hasn't already baked it in, but there's no
- * `options` field for the rest.
- *
- * Spaces are encoded as "+" (not %20), colons as %3A, apostrophes as
- * %27 and "#" as %23 — that's the URL shape stntrading.eu actually
- * expects, reverse-engineered from the site itself rather than
- * documented anywhere.
- *
- * Crate/case series number: dropped for almost every crate, same
- * convention as mannco.store/skinport.com — a unique display name
- * (most themed cases) is already enough on its own, and keeping a
- * trailing "#N" that stntrading.eu doesn't expect breaks the link
- * (confirmed: a Unique-name case like "Bone-Chilling Bonanza Case #58"
- * needs ".../Bone-Chilling+Bonanza+Case", not
- * ".../Bone-Chilling+Bonanza+Case+%2358"). Only crate/case names known
- * to span multiple series under one shared display name (base "Mann
- * Co. Supply Crate"/"Mann Co. Supply Munition", ...) need the number
- * kept, and always with the word "Series" in front regardless of
- * whether the source site's own text included it — confirmed: "Mann
- * Co. Supply Munition #91" (no "Series" word on backpack.tf) still
- * needs ".../Mann+Co.+Supply+Munition+Series+%2391" here, not
- * ".../Mann+Co.+Supply+Munition+%2391". Pass `isAmbiguousSeries: true`
- * (from isAmbiguousCrateName()) for those; everything else has any
- * trailing "#N"/"Series #N" stripped out entirely.
- *
- * @param {string} name - full item name (quality prefix included, as stntrading.eu shows it), "Series #N"/"#N" crate suffix included or not — stripped/re-added here as needed, see doc above
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures name starts with this quality word — only needed if `name` doesn't already include it
- * @param {object} [options]
- * @param {boolean} [options.craftable=true]
- * @param {boolean} [options.isAmbiguousSeries=false] - see doc above
- */
-export function stnTradingUrl(name, quality, options = {}) {
-  const { craftable = true, isAmbiguousSeries = false } = options;
-
-  const crateMatch = name.match(CRATE_NUMBER_RE);
-  const bareName = crateMatch ? name.slice(0, crateMatch.index) : name;
-
-  let workingName = ensureQualityPrefix(bareName, quality);
-  if (isAmbiguousSeries && crateMatch) {
-    workingName += ` Series #${crateMatch[1]}`;
-  }
-
-  const encoded = workingName
-    .replace(/:/g, "%3A")
-    .replace(/'/g, "%27")
-    .replace(/#/g, "%23")
-    .replace(/ /g, "+");
-  const prefix = craftable ? "" : "Non-Craftable+";
-  return `https://stntrading.eu/item/tf2/${prefix}${encoded}`;
-}
-
-/**
- * mannco.store item page.
- *
- * The slug is just the full item name (quality/killstreak/Collector's/
- * Festivized prefixes included, in the same order Steam itself shows
- * them) lowercased, with apostrophes ("'") and exclamation marks ("!")
- * removed outright (not replaced with a space/dash — "Warrior's Spirit"
- * becomes "warriors-spirit", not "warrior-s-spirit"), accented letters
- * folded down to their plain ASCII base (e.g. "Quäckenbirdt" becomes
- * "quackenbirdt", not "qu%C3%A4ckenbirdt" — unlike backpack.tf, which
- * keeps the accent as-is), and every run of whitespace and/or literal
- * "-" turned into a single "-" (so a name with its own dash, e.g.
- * "Noise Maker - Winter Holiday", collapses to one "-" between words
- * instead of leaving the spaces around it as extra dashes:
- * "noise-maker-winter-holiday", not "noise-maker---winter-holiday").
- *
- * Unusuals are the one exception: Steam's own item name never includes
- * the effect (it's "Unusual Virtual Viewfinder", with the effect only
- * shown separately, e.g. "Effect: Frostbite") but mannco.store's slug
- * puts the effect name first — pass it via `effectName` and it's
- * prepended before the rest of the name.
- *
- * Non-craftable items are also a special case: Steam's "Non-Craftable"
- * text becomes the single word "uncraftable" instead of the two words
- * "non-craftable" straight lowercasing would produce, e.g.
- * "Non-Craftable Tour of Duty Ticket" -> "uncraftable-tour-of-duty-ticket".
- *
- * Crate/case series number: dropped for almost every crate, since a
- * unique display name (most themed cases) is already enough on its own
- * (confirmed: "Bone-Chilling Bonanza Case" -> ".../440-bone-chilling-
- * bonanza-case", no number at all) — but a handful of names span many
- * different series (base "Mann Co. Supply Crate"/"Mann Co. Supply
- * Munition", "Salvaged Mann Co. Supply Crate", ...), and for those,
- * mannco.store has the exact same name-collision problem our own
- * defindex schema does, so it needs the number too: pass it via
- * `crateNumber` and it's appended as "-series-<N>" — confirmed:
- * "Salvaged Mann Co. Supply Crate" #30 -> ".../440-salvaged-mann-co-
- * supply-crate-series-30".
- *
- * @param {string} name - full item name, as Steam displays it (no effect name, no "Series #N"/"#N" suffix) — include "Non-Craftable " if applicable, or pass `options.craftable: false` instead (whichever the caller already has on hand)
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures name starts with this quality word — same reasoning as steamMarketUrl()
- * @param {object} [options]
- * @param {boolean} [options.craftable=true] - prepends "Non-Craftable " when false, unless `name` already starts with it
- * @param {string} [options.effectName] - Unusual effect name, e.g. "Frostbite"
- * @param {number} [options.appId] - defaults to TF2
- * @param {string|number} [options.crateNumber] - only for crate/case names known to span multiple series under one display name — see doc above
- */
-export function mannCoStoreUrl(name, quality, options = {}) {
-  const { craftable = true, effectName, appId = TF2_APPID, crateNumber } = options;
-
-  const qualifiedName = ensureQualityPrefix(name, quality);
-  const fullName = effectName ? `${effectName} ${qualifiedName}` : qualifiedName;
-  // Two ways in: baked into `name` itself (older convention, still
-  // supported below) or `options.craftable: false` (for callers whose
-  // source page exposes craftability as its own flag instead of name
-  // text) — the not-already-prefixed check avoids double-prepending if
-  // a caller ever passes both.
-  const craftPrefixedName = !craftable && !/^non-craftable\b/i.test(fullName)
-    ? `Non-Craftable ${fullName}`
-    : fullName;
-  const slug = craftPrefixedName
-    .replace(/non-craftable/gi, "Uncraftable")
-    .normalize("NFD").replace(/[̀-ͯ]/g, "") // fold accents to plain ASCII (ä -> a)
-    .toLowerCase()
-    .replace(/'/g, "")
-    .replace(/!/g, "")
-    .replace(/\./g, "")
-    .replace(/\:/g, "")
-    // A War Paint's "(Wear Tier)" suffix drops the parens entirely
-    // rather than treating them as a word boundary — confirmed live:
-    // "...Medi Gun (Field-Tested)" -> "...medi-gun-field-tested", not
-    // "...medi-gun-(field-tested)".
-    .replace(/[()]/g, "")
-    .trim()
-    .replace(/[\s-]+/g, "-");
-  const seriesSuffix = crateNumber != null ? `-series-${crateNumber}` : "";
-  return `https://mannco.store/item/${appId}-${slug}${seriesSuffix}`;
-}
-
-/**
- * skinport.com item page.
- *
- * The slug is a generic slugify of the full display name (quality/
- * killstreak/Non-Craftable prefixes included, same order Steam shows
- * them) — lowercased, with every run of one-or-more non-alphanumeric
- * characters (spaces, punctuation, "#", accented letters — unlike
- * mannco.store, skinport.com does NOT fold accents to a plain ASCII
- * base, e.g. "Quäckenbirdt" -> "qu-ckenbirdt", not "quackenbirdt";
- * confirmed against real skinport.com URLs) collapsed to a single "-",
- * and any leading/trailing "-" trimmed. Apostrophes aren't dropped
- * either, unlike mannco.store — they become their own "-" like any
- * other punctuation: "Collector's Jag" -> "collector-s-jag" (not
- * "collectors-jag"), "Professional Killstreak C.A.P.P.E.R" ->
- * "professional-killstreak-c-a-p-p-e-r" (each "." becomes its own "-",
- * not stripped), "Strange Part: Damage Dealt" ->
- * "strange-part-damage-dealt" (the ": " run collapses to one "-").
- *
- * Non-Craftable is its own special case, unlike every other prefix:
- * rather than folding into the dash-slug like the rest of the name
- * would, it's stripped out and appended as a literal "+uncraftable"
- * suffix instead — confirmed against a real skinport.com URL:
- * "Non-Craftable Unlocked Cosmetic Crate Multi-Class" ->
- * "unlocked-cosmetic-crate-multi-class+uncraftable", not
- * "non-craftable-unlocked-cosmetic-crate-multi-class".
- *
- * A handful of items also need a leading "The " that isn't part of
- * their normal display name anywhere else — ITEM_NAME_QUIRKS'
- * `skinportNeedsThePrefix` (tracked independently from mannco.store's
- * own, similarly-named quirk: confirmed NOT to always match it — see
- * Quäckenbirdt below). Only applied when no quality word ends up
- * leading the name, i.e. quality is Unique/Unusual/omitted: confirmed
- * against two real skinport.com URLs for the same item — the
- * unqualified version is "the-qu-ckenbirdt", but the Genuine version is
- * "genuine-qu-ckenbirdt", with no "the" at all.
- *
- * Crate/case series number: dropped for almost every crate (a unique
- * display name is already enough on its own), but a handful of names
- * span many different series under one shared display name (base
- * "Mann Co. Supply Crate"/"Mann Co. Supply Munition", "Salvaged Mann
- * Co. Supply Crate", ...) — those need it too, appended as "-series-<N>"
- * before the "+uncraftable" suffix if both apply: confirmed "Salvaged
- * Mann Co. Supply Crate" #30 -> ".../salvaged-mann-co-supply-crate-series-30".
- *
- * @param {string} name - full item name (quality/killstreak prefixes included, as Steam displays them; no "Series #N"/"#N" suffix) — include "Non-Craftable " if applicable, or pass `options.craftable: false` instead (whichever the caller already has on hand)
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures name starts with this quality word — same reasoning as steamMarketUrl()
- * @param {object} [options]
- * @param {boolean} [options.craftable=true] - appends "+uncraftable" when false, same as a "Non-Craftable " prefix already baked into `name`
- * @param {string|number} [options.crateNumber] - only for crate/case names known to span multiple series under one display name — see doc above
- */
-export function skinportUrl(name, quality, options = {}) {
-  const { craftable = true, crateNumber } = options;
-
-  // Non-Craftable is stripped before the quirk lookup below (not just
-  // before slugifying) — ITEM_NAME_QUIRKS is keyed by the bare name, so
-  // leaving "Non-Craftable " attached would make a Non-Craftable
-  // Quäckenbirdt silently miss its "The " (confirmed: the correct link
-  // is "the-qu-ckenbirdt+uncraftable", not "qu-ckenbirdt+uncraftable").
-  // Two ways in: baked into `name` itself (older convention, still
-  // supported) or `options.craftable: false` (for callers whose source
-  // page exposes craftability as its own flag instead of name text) —
-  // either sets the "+uncraftable" suffix below.
-  const trimmed = name.trim();
-  const isNonCraftable = /^non-craftable\s+/i.test(trimmed) || !craftable;
-  const withoutCraftability = trimmed.replace(/^non-craftable\s+/i, "");
-
-  let fullName = ensureQualityPrefix(withoutCraftability, quality);
-
-  if (!quality || quality === "Unique" || quality === "Unusual") {
-    const quirk = ITEM_NAME_QUIRKS[fullName];
-    if (quirk?.skinportNeedsThePrefix && !fullName.startsWith("The ")) {
-      fullName = `The ${fullName}`;
-    }
-  }
-
-  const slug = fullName
+function slugifyAlphanumeric(text) {
+  return text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  const seriesSuffix = crateNumber != null ? `-series-${crateNumber}` : "";
-  return `https://skinport.com/tf2/item/${slug}${seriesSuffix}${isNonCraftable ? "+uncraftable" : ""}`;
 }
 
 /**
- * merchant.tf trade-page URL. Unlike every other site here, the
- * "/trade/<slug>" segment isn't a lookup key at all — merchant.tf just
- * drops that text straight into its own search bar, so this doesn't
- * need to resolve to one exact listing the way a real slug/sku does:
- * confirmed the plain hat name alone surfaces every quality/variant of
- * it (including Unusuals) as search results, and a more specific query
- * (quality and/or effect name baked in) narrows those results instead
- * of failing to match.
- *
- * Craftability DOES matter here though (confirmed live: a Non-Craftable
- * item needs "non-craftable-" baked into the slug, e.g. "Festivizer" ->
- * ".../non-craftable-festivizer" — a bare ".../festivizer" search
- * doesn't surface it) — unlike quality, there's no separate field for
- * it, so "Non-Craftable " is prepended to the display name (before the
- * quality word, matching Steam's own display order) whenever
- * `craftable` is false.
- *
- * The slug is still worth shaping like a normal one rather than passing
- * raw text, since it becomes the visible URL: a generic slugify of the
- * full display name (quality prefix included) — lowercased, with
- * apostrophes ("'") and periods (".") and colons (":") and exclamation
- * marks ("!") removed outright (not replaced with a dash, same
- * convention as mannco.store — confirmed: quality "Collector's" doesn't
- * leave a stray dash behind) and every run of whitespace collapsed to a
- * single "-": "Mann Co. Supply Crate Key" -> "mann-co-supply-crate-key",
- * "Taunt: The Schadenfreude" -> "taunt-the-schadenfreude",
- * "Genuine Short Circuit" -> "genuine-short-circuit",
- * "Vintage Lugermorph" -> "vintage-lugermorph". For Unusuals, whatever
- * text is passed in `name` (effect name included, if the caller has it)
- * just becomes part of that search query same as any other quality — no
- * special-casing needed.
- *
- * Crate/case series number: unlike mannco.store/skinport.com (number
- * only for names that span multiple series), merchant.tf always wants
- * it appended as "-series-<N>" once a crate/case has one at all —
- * confirmed: "End of the Line Community Crate" #87 ->
- * ".../end-of-the-line-community-crate-series-87", "Mann Co. Supply
- * Munition" #103 -> ".../mann-co-supply-munition-series-103" (neither
- * name is ambiguous by itself, unlike the mannco.store/skinport.com
- * cases that need it).
- *
- * @param {string} name - item name (quality/Non-Craftable prefix not needed — see `quality`/`craftable` — no "Series #N"/"#N" suffix). For Unusuals, include the effect name here too if available; it only narrows the search.
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures name starts with this quality word — same reasoning as steamMarketUrl()
- * @param {object} [options]
- * @param {boolean} [options.craftable=true] - prepends "Non-Craftable " to the slug when false — see doc above
- * @param {string|number} [options.crateNumber] - crate/case series number, appended whenever given (see doc above — unlike mannco.store/skinport.com, always pass it, not just for ambiguous names)
- * @returns {string}
+ * @brief Encodes a non-negative integer in liquid.tf's base62 alphabet.
+ * @param value Non-negative integer to encode.
+ * @return The base62 digits, most significant first, no padding.
+ * @throws {RangeError} When `value` isn't a non-negative integer.
  */
-export function merchantTfUrl(name, quality, options = {}) {
-  const { craftable = true, crateNumber } = options;
+function encodeLiquidTfBase62(value) {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new RangeError(`liquid.tf base62 needs a non-negative integer, got: ${value}`);
+  }
+  if (value === 0) return LIQUID_TF_BASE62_ALPHABET[0];
 
-  const qualifiedName = ensureQualityPrefix(name, quality);
-  const fullName = craftable ? qualifiedName : `Non-Craftable ${qualifiedName}`;
-  const slug = fullName
-    .toLowerCase()
-    .replace(/['.!:]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
-  const seriesSuffix = crateNumber != null ? `-series-${crateNumber}` : "";
-  return `https://merchant.tf/trade/${slug}${seriesSuffix}`;
+  let digits = "";
+  for (let remaining = value; remaining > 0; remaining = Math.floor(remaining / LIQUID_TF_BASE62_ALPHABET.length)) {
+    digits = LIQUID_TF_BASE62_ALPHABET[remaining % LIQUID_TF_BASE62_ALPHABET.length] + digits;
+  }
+  return digits;
 }
 
 /**
- * gladiator.tf sales page — a plain `?item=<full display name>` text
- * search (name kept literal, not slugified — just percent-encoded),
- * confirmed against real gladiator.tf URLs covering every prefix
- * combination: Non-Craftable ("Non-Craftable Duck Journal"), Taunts/
- * Strange Parts (passed through as part of `name` as-is: "Taunt: The
- * Final Score", "Strange Part: Kills During Victory Time"), crates/
- * cases (a plain "#N" — no "Series" word — always appended once a
- * crate/case has a number at all, confirmed for both an unambiguous
- * name, "Winter 2017 Cosmetic Case #117", and an ambiguous one shared
- * across many series, "Mann Co. Supply Crate #34"), Vintage/Genuine/
- * Collector's/Strange quality words ("Vintage Equalizer", "Genuine
- * Audio File", "Collector's Huntsman"), Killstreak tiers + Australium
- * ("Strange Specialized Killstreak Australium Grenade Launcher"),
- * Festivized ("Strange Festivized Australium Black Box" — Festivized
- * comes before Australium, same order as backpackStatsUrl's classic
- * `name`; the relative order against a killstreak tier if both were
- * ever present at once isn't confirmed by any real example), Festive
- * as a name-baked variant rather than a quality field (not
- * "Festivized" — "Festive Scattergun" is its own catalog item, passed
- * straight through as part of `name`, same convention as
- * stnTradingUrl()), apostrophes/periods kept as literal text with no
- * extra escaping beyond what encodeURIComponent itself does ("Vintage
- * Warrior's Spirit", "Mann Co. Supply Crate #34"), and names that
- * already carry their own "The "/"." text as part of the item's real
- * name ("The C.A.P.P.E.R").
- *
- * @param {string} name - the item's own descriptive name, quality/Non-Craftable/crate-number excluded but everything else (Taunt:/Strange Part: prefix, Festivized, killstreak tier text, Australium, Festive) baked in exactly as Steam would show it — same composition backpackStatsUrl()'s classic (non-`next`) `name` param and merchantTfUrl()'s `name` want
- * @param {string} [quality] - if given (and not "Unique"/"Unusual"), ensures name starts with this quality word — same reasoning as steamMarketUrl()
- * @param {object} [options]
- * @param {boolean} [options.craftable=true] - prepends "Non-Craftable " when false
- * @param {string|number} [options.crateNumber] - crate/case series number, appended as " #<N>" whenever given (confirmed: unlike mannco.store/skinport.com, always appended, not just for ambiguous names)
- * @returns {string}
+ * @brief Builds the TF2 sku parts — [defindex, qualityId, ...modifiers] — shared by marketplace.tf and pricedb.io.
+ * @param defindex The item's resolved defindex.
+ * @param quality Quality name, or undefined for Unique.
+ * @param attrs Sku attributes: craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId.
+ * @return The sku parts, e.g. [30091, 5, "u13"].
  */
-export function gladiatorTfUrl(name, quality, options = {}) {
-  const { craftable = true, crateNumber } = options;
-
-  const qualifiedName = ensureQualityPrefix(name, quality);
-  const fullName = craftable ? qualifiedName : `Non-Craftable ${qualifiedName}`;
-  const withSeries = crateNumber != null ? `${fullName} #${crateNumber}` : fullName;
-  return `https://gladiator.tf/sales?item=${encodeURIComponent(withSeries)}`;
-}
-
-/**
- * Builds the TF2 "sku" array — [defindex, qualityId, ...modifiers] —
- * shared by marketplace.tf and pricedb.io below, which key off the
- * exact same shape and modifier order (uncraftable, australium,
- * kt-<tier>, festivized, u<effectId>, c<crateNumber>) and only differ
- * in how they join/format it into a URL.
- */
-// A War Paint-skinned ("Decorated") weapon's sku quality is always 15
-// ("Decorated Weapon"), regardless of `quality` passed in — same
-// override backpackStatsUrl()'s next branch applies, confirmed against
-// a real pricedb.io sku: "Isotope Flower Power Medi Gun (Field-Tested)"
-// -> 15097;15;u702;w3;pk72 (defindex;quality;effect;wear;paintkit —
-// `defindex` there is the item's own Decorated-weapon-specific
-// defindex, NOT the plain weapon's — this bundled schema doesn't carry
-// those yet, see resolveDefindex()'s own limitation).
-function buildTf2Sku(defindex, quality, { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber, skin, condition, paintkitId } = {}) {
-  const qualityId = skin ? TF2_QUALITY_IDS["Decorated Weapon"] : (TF2_QUALITY_IDS[quality] ?? TF2_QUALITY_IDS.Unique);
+function buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId }) {
+  const qualityId = skin
+    ? TF2_QUALITY_IDS[TF2_QUALITY.DECORATED_WEAPON]
+    : (TF2_QUALITY_IDS[quality] ?? TF2_QUALITY_IDS[TF2_QUALITY.UNIQUE]);
   const sku = [defindex, qualityId];
 
   if (!craftable) sku.push("uncraftable");
@@ -570,309 +281,583 @@ function buildTf2Sku(defindex, quality, { craftable = true, ksTier, australium =
 }
 
 /**
- * marketplace.tf item page — the one site here that's keyed by "sku"
- * (defindex;quality[;modifiers]) rather than a name-based slug, so this
- * needs a name -> defindex schema lookup and is async.
- *
- * @param {string} name - base item name, no quality/killstreak/Non-Craftable prefix (matches the TF2 schema's own item_name)
- * @param {string} [quality="Unique"]
- * @param {object} [options]
- * @param {boolean} [options.craftable=true]
- * @param {number} [options.ksTier] - killstreak tier (1 basic, 2 specialized, 3 professional)
- * @param {boolean} [options.australium=false]
- * @param {boolean} [options.festivized=false] - the sku's "festive" modifier — despite the name, this is the killstreak-fabricator Festivized effect, not a "Festive X" catalog item (those get their own defindex via `name` instead, no separate modifier needed)
- * @param {string|number} [options.effectId] - Unusual effect id
- * @param {string|number} [options.crateNumber] - crate/case series number (the "#142" backpack.tf shows, "Series #34" on stntrading.eu) — several crate types share one defindex and are only distinguished by this, e.g. "Bone-Chilling Bonanza Case" -> `5952;6;c142`
- * @param {string} [options.skin] - War Paint texture name — forces the sku's quality to "Decorated Weapon" (15) regardless of `quality`, see buildTf2Sku()'s own doc
- * @param {string} [options.condition] - wear tier name, e.g. "Field-Tested" — only meaningful alongside `skin`
- * @param {number} [options.paintkitId] - the skin's own numeric paintkit id (not bundled anywhere in this repo yet — caller must already have it)
- * @returns {Promise<string|null>} null if the item name isn't in the schema
+ * @brief Normalizes an item and resolves its sku parts.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options The caller's ItemLinkOptions.
+ * @return {Promise<Array<string|number>|null>} The sku parts, or null when the name is empty or not in the schema.
  */
-export async function marketplaceTfUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber, skin, condition, paintkitId } = options;
+async function resolveTf2Sku(name, quality, options) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
 
-  const defindex = await resolveDefindex(name, crateNumber);
+  const defindex = await resolveDefindex(input.baseName, input.crateNumber);
   if (defindex == null) return null;
 
-  const sku = buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId });
+  return buildTf2Sku(defindex, input.quality, {
+    craftable: input.craftable,
+    ksTier: options.ksTier,
+    australium: Boolean(options.australium),
+    festivized: Boolean(options.festivized),
+    effectId: options.effectId ?? undefined,
+    crateNumber: input.crateNumber,
+    skin: options.skin,
+    condition: options.condition,
+    paintkitId: options.paintkitId ?? undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Item builders — all `(name, quality, options)`
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Builds the Steam Community Market listing URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options ItemLinkOptions — reads marketName (used as-is when given), craftable, festivized, ksTier, australium.
+ * @return The listing URL, or null when `name` is empty.
+ * @example steamMarketUrl("Mann Co. Supply Munition", "Unique", { marketName: "Mann Co. Supply Munition #103" })
+ *   -> https://steamcommunity.com/market/listings/440/Mann%20Co.%20Supply%20Munition%20%23103
+ * @example steamMarketUrl("Team Captain", "Unusual", { effectName: "Burning Flames" })
+ *   -> https://steamcommunity.com/market/listings/440/Unusual%20Team%20Captain
+ * @example steamMarketUrl("Rocket Launcher", "Strange", { ksTier: 3, australium: true })
+ *   -> https://steamcommunity.com/market/listings/440/Strange%20Professional%20Killstreak%20Australium%20Rocket%20Launcher
+ */
+export function steamMarketUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const marketName = typeof options.marketName === "string" ? options.marketName.trim() : "";
+  const fullName = marketName || composeSteamMarketName(input, options);
+
+  return `https://steamcommunity.com/market/listings/${TF2_APPID}/${encodeURIComponent(fullName)}`;
+}
+
+/**
+ * @brief Composes Steam's market listing name for an item from its normalized input and options.
+ * @param input The normalizeItemInput() result.
+ * @param options The caller's ItemLinkOptions (reads craftable, festivized, ksTier, australium).
+ * @return The listing name, e.g. "Non-Craftable Strange Festivized Professional Killstreak Australium Rocket Launcher".
+ */
+function composeSteamMarketName(input, options) {
+  const quirk = ITEM_NAME_QUIRKS[input.baseName];
+  const displayBase = quirk?.steamMarketNeedsThePrefix && !hasKillstreakTier(input.baseName, options)
+    ? addThePrefix(input.baseName)
+    : input.baseName;
+  const craftWord = input.craftable || quirk?.steamMarketOmitsNonCraftablePrefix ? "" : TF2_NAME_WORDS.NON_CRAFTABLE;
+
+  return joinNameParts([
+    craftWord,
+    composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.QUALITY_WORD),
+    ...composeModifierWords(input.baseName, options),
+    displayBase,
+  ]) + input.crateSuffix;
+}
+
+/**
+ * @brief Builds the TF2 Wiki article URL for an item.
+ * @param name Bare item name.
+ * @param quality Accepted for signature consistency, not applied.
+ * @param options ItemLinkOptions — no fields are read.
+ * @return The article URL, or null when `name` is empty.
+ * @example wikiUrl("Rocket Launcher", "Strange")
+ *   -> https://wiki.teamfortress.com/wiki/Rocket%20Launcher
+ */
+export function wikiUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  return `https://wiki.teamfortress.com/wiki/${encodeURIComponent(input.baseName)}`;
+}
+
+/**
+ * @brief Builds the backpack.tf (or next.backpack.tf) stats page URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name; defaults to "Unique".
+ * @param options ItemLinkOptions — reads craftable, effectId, crateNumber, ksTier, australium, skin, condition, next.
+ * @return The stats URL, or null when `name` is empty.
+ * @example backpackStatsUrl("Medi Gun", "Unusual", { effectId: 702, skin: "Flower Power", condition: "Field-Tested" })
+ *   -> https://backpack.tf/stats/Unusual/Flower%20Power%20%7C%20Medi%20Gun%20%28Field-Tested%29/Tradable/Craftable/702
+ * @example backpackStatsUrl("Bone-Chilling Bonanza Case", "Unique", { crateNumber: 142, next: true })
+ *   -> https://next.backpack.tf/stats?item=Bone-Chilling%20Bonanza%20Case&quality=Unique&priceindex=142
+ */
+export function backpackStatsUrl(name, quality = TF2_QUALITY.UNIQUE, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const { ksTier, australium, skin, condition, next = false } = options;
+  const resolvedQuality = input.quality ?? TF2_QUALITY.UNIQUE;
+  const priceIndex = options.effectId ?? input.crateNumber;
+  const baseName = input.baseName.replace(TF2_FESTIVIZED_TEXT_RE, "");
+
+  if (next) {
+    const nextQuality = skin ? TF2_QUALITY.DECORATED_WEAPON : resolvedQuality;
+    let url = `https://next.backpack.tf/stats?item=${encodeURIComponent(baseName)}&quality=${encodeURIComponent(nextQuality)}`;
+    if (!input.craftable) url += "&craftable=false";
+    if (ksTier) url += `&killstreakTier=${ksTier}`;
+    if (australium) url += "&australium=1";
+    if (skin) url += `&texture=${encodeURIComponent(skin)}`;
+    if (condition) url += `&wearTier=${encodeURIComponent(condition)}`;
+    if (priceIndex != null) url += `&priceindex=${priceIndex}`;
+    return url;
+  }
+
+  const classicBase = applyBackpackNameQuirk(baseName);
+  const withModifiers = joinNameParts([
+    ...composeModifierWords(classicBase, options, { festivized: false }),
+    classicBase,
+  ]);
+  const fullName = skin ? `${skin} | ${withModifiers}${condition ? ` (${condition})` : ""}` : withModifiers;
+  const craftSegment = input.craftable ? TF2_NAME_WORDS.CRAFTABLE : TF2_NAME_WORDS.NON_CRAFTABLE;
+
+  let url = `https://backpack.tf/stats/${encodeBpTfSegment(resolvedQuality)}/${encodeBpTfSegment(fullName)}/Tradable/${craftSegment}`;
+  if (priceIndex != null) url += `/${priceIndex}`;
+  return url;
+}
+
+/**
+ * @brief Builds the backpack.tf (or next.backpack.tf) classifieds search URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name; defaults to "Unique".
+ * @param options ItemLinkOptions — reads craftable, australium, ksTier, ksSheen, ksKillstreaker, effectId, next.
+ * @return The classifieds search URL, or null when `name` is empty.
+ * @example backpackClassifiedsUrl("Ambassador", "Strange", { australium: true, ksTier: 3, ksSheen: 3, ksKillstreaker: 2003 })
+ *   -> https://backpack.tf/classifieds?item=Ambassador&quality=11&tradable=1&craftable=1&australium=1&killstreak_tier=3&sheen=3&killstreaker=2003
+ * @example backpackClassifiedsUrl("Team Captain", "Unusual", { effectId: 13 })
+ *   -> https://backpack.tf/classifieds?item=Team%20Captain&quality=5&tradable=1&craftable=1&killstreak_tier=0&particle=13
+ */
+export function backpackClassifiedsUrl(name, quality = TF2_QUALITY.UNIQUE, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const { australium, ksTier = 0, ksSheen, ksKillstreaker, effectId, next = false } = options;
+  const qualityId = TF2_QUALITY_IDS[input.quality] ?? TF2_QUALITY_IDS[TF2_QUALITY.UNIQUE];
+
+  const base = next ? "https://next.backpack.tf/classifieds" : "https://backpack.tf/classifieds";
+  const itemParam = next ? "itemName" : "item";
+  const ksParam = next ? "killstreakTier" : "killstreak_tier";
+  const craftParam = input.craftable ? 1 : -1;
+
+  let url = `${base}?${itemParam}=${encodeURIComponent(input.baseName)}&quality=${qualityId}&tradable=1&craftable=${craftParam}`;
+  if (australium != null) url += `&australium=${australium ? 1 : -1}`;
+  url += `&${ksParam}=${ksTier ?? 0}`;
+  if (ksSheen != null) url += `&sheen=${ksSheen}`;
+  if (ksKillstreaker != null) url += `&killstreaker=${ksKillstreaker}`;
+  if (input.quality === TF2_QUALITY.UNUSUAL && effectId != null) url += `&particle=${effectId}`;
+  return url;
+}
+
+/**
+ * @brief Builds the stntrading.eu item page URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options ItemLinkOptions — reads craftable, effectName, australium, crateNumber, isAmbiguousSeries.
+ * @return The item page URL — stntrading.eu's home page for Collector's quality, which it doesn't list — or null when `name` is empty.
+ * @example stnTradingUrl("Team Captain", "Unusual", { effectName: "Burning Flames" })
+ *   -> https://stntrading.eu/item/tf2/Unusual+Burning+Flames+Team+Captain
+ * @example stnTradingUrl("Mann Co. Supply Munition", "Unique", { crateNumber: 91, isAmbiguousSeries: true })
+ *   -> https://stntrading.eu/item/tf2/Mann+Co.+Supply+Munition+Series+%2391
+ */
+export function stnTradingUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+  if (input.quality === TF2_QUALITY.COLLECTORS) return STN_TRADING_HOME_URL;
+
+  let workingName = joinNameParts([
+    composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.WORD_THEN_EFFECT),
+    ...composeModifierWords(input.baseName, options, { festivized: false, killstreak: false }),
+    input.baseName,
+  ]);
+  if (options.isAmbiguousSeries && input.crateNumber != null) {
+    workingName += ` Series #${input.crateNumber}`;
+  }
+
+  const encoded = workingName
+    .replace(/:/g, "%3A")
+    .replace(/'/g, "%27")
+    .replace(/#/g, "%23")
+    .replace(/ /g, "+");
+  const prefix = input.craftable ? "" : `${TF2_NAME_WORDS.NON_CRAFTABLE}+`;
+  return `https://stntrading.eu/item/tf2/${prefix}${encoded}`;
+}
+
+/**
+ * @brief Builds the mannco.store item page URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options ItemLinkOptions — reads craftable, effectName, festivized, ksTier, australium, crateNumber, isAmbiguousSeries.
+ * @return The item page URL, or null when `name` is empty.
+ * @example mannCoStoreUrl("Defiant Spartan", "Unusual", { effectName: "Bonzo The All-Gnawing" })
+ *   -> https://mannco.store/item/440-bonzo-the-all-gnawing-unusual-defiant-spartan
+ * @example mannCoStoreUrl("Salvaged Mann Co. Supply Crate", "Unique", { crateNumber: 30, isAmbiguousSeries: true })
+ *   -> https://mannco.store/item/440-salvaged-mann-co-supply-crate-series-30
+ */
+export function mannCoStoreUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const quirk = ITEM_NAME_QUIRKS[input.baseName];
+  const shortName = quirk?.manncoStoreName ?? input.baseName;
+  const displayBase = quirk?.manncoStoreNeedsThePrefix && !hasKillstreakTier(input.baseName, options)
+    ? addThePrefix(shortName)
+    : shortName;
+
+  const fullName = joinNameParts([
+    input.craftable ? "" : TF2_NAME_WORDS.UNCRAFTABLE,
+    composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.EFFECT_THEN_WORD),
+    ...composeModifierWords(input.baseName, options),
+    displayBase,
+  ]);
+  const slug = fullName
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/['!.:]/g, "")
+    .replace(/[()]/g, "")
+    .trim()
+    .replace(/[\s-]+/g, "-");
+  const seriesSuffix = shouldKeepSeriesNumber(input.crateNumber, options) ? `-series-${input.crateNumber}` : "";
+  return `https://mannco.store/item/${TF2_APPID}-${slug}${seriesSuffix}`;
+}
+
+/**
+ * @brief Builds the skinport.com item page URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options ItemLinkOptions — reads craftable, effectName, festivized, ksTier, australium, crateNumber, isAmbiguousSeries.
+ * @return The item page URL, or null when `name` is empty.
+ * @example skinportUrl("Cool Capuchon", "Unusual", { effectName: "Fireflies" })
+ *   -> https://skinport.com/tf2/item/unusual-cool-capuchon+fireflies
+ * @example skinportUrl("Quäckenbirdt", "Unique", { craftable: false })
+ *   -> https://skinport.com/tf2/item/the-qu-ckenbirdt+uncraftable
+ */
+export function skinportUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const qualityText = composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.QUALITY_WORD);
+  const modifierWords = composeModifierWords(input.baseName, options);
+  const needsThe = ITEM_NAME_QUIRKS[input.baseName]?.skinportNeedsThePrefix && !qualityText && modifierWords.length === 0;
+  const displayBase = needsThe ? addThePrefix(input.baseName) : input.baseName;
+
+  const slug = slugifyAlphanumeric(joinNameParts([qualityText, ...modifierWords, displayBase]));
+  const effectSuffix = input.effectName ? `+${slugifyAlphanumeric(input.effectName)}` : "";
+  const seriesSuffix = shouldKeepSeriesNumber(input.crateNumber, options) ? `-series-${input.crateNumber}` : "";
+  const craftSuffix = input.craftable ? "" : "+uncraftable";
+  return `https://skinport.com/tf2/item/${slug}${effectSuffix}${seriesSuffix}${craftSuffix}`;
+}
+
+/**
+ * @brief Builds the merchant.tf trade-page (search) URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options ItemLinkOptions — reads craftable, effectName, festivized, ksTier, australium, crateNumber.
+ * @return The trade-page URL, or null when `name` is empty.
+ * @example merchantTfUrl("Festivizer", "Unique", { craftable: false })
+ *   -> https://merchant.tf/trade/non-craftable-festivizer
+ * @example merchantTfUrl("End of the Line Community Crate", "Unique", { crateNumber: 87 })
+ *   -> https://merchant.tf/trade/end-of-the-line-community-crate-series-87
+ */
+export function merchantTfUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const fullName = joinNameParts([
+    input.craftable ? "" : TF2_NAME_WORDS.NON_CRAFTABLE,
+    composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.EFFECT_ONLY),
+    ...composeModifierWords(input.baseName, options),
+    input.baseName,
+  ]);
+  const slug = fullName
+    .toLowerCase()
+    .replace(/['.!:]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
+  const seriesSuffix = input.crateNumber != null ? `-series-${input.crateNumber}` : "";
+  return `https://merchant.tf/trade/${slug}${seriesSuffix}`;
+}
+
+/**
+ * @brief Builds the gladiator.tf sales search URL for an item.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options ItemLinkOptions — reads craftable, effectName, festivized, ksTier, australium, crateNumber.
+ * @return The sales search URL, or null when `name` is empty.
+ * @example gladiatorTfUrl("Black Box", "Strange", { festivized: true, australium: true })
+ *   -> https://gladiator.tf/sales?item=Strange%20Festivized%20Australium%20Black%20Box
+ * @example gladiatorTfUrl("Mann Co. Supply Crate", "Unique", { crateNumber: 34 })
+ *   -> https://gladiator.tf/sales?item=Mann%20Co.%20Supply%20Crate%20%2334
+ */
+export function gladiatorTfUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
+
+  const fullName = joinNameParts([
+    input.craftable ? "" : TF2_NAME_WORDS.NON_CRAFTABLE,
+    composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.EFFECT_ONLY),
+    ...composeModifierWords(input.baseName, options),
+    input.baseName,
+  ]);
+  const withSeries = input.crateNumber != null ? `${fullName} #${input.crateNumber}` : fullName;
+  return `https://gladiator.tf/sales?item=${encodeURIComponent(withSeries)}`;
+}
+
+/**
+ * @brief Builds the marketplace.tf item page URL for an item, keyed by its sku.
+ * @param name Bare item name (the schema's item_name).
+ * @param quality Quality name; defaults to "Unique".
+ * @param options ItemLinkOptions — reads craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId.
+ * @return {Promise<string|null>} The item page URL, or null when `name` is empty or not in the schema.
+ * @example marketplaceTfUrl("Burning Bandana", "Unusual", { effectId: 13 })
+ *   -> https://marketplace.tf/items/tf2/30091;5;u13
+ * @example marketplaceTfUrl("Bone-Chilling Bonanza Case", "Unique", { crateNumber: 142 })
+ *   -> https://marketplace.tf/items/tf2/5952;6;c142
+ */
+export async function marketplaceTfUrl(name, quality = TF2_QUALITY.UNIQUE, options = {}) {
+  const sku = await resolveTf2Sku(name, quality, options);
+  if (!sku) return null;
+
   return `https://marketplace.tf/items/tf2/${sku.join(";")}`;
 }
 
 /**
- * pricedb.io item page — keyed by the exact same sku shape
- * marketplace.tf uses above (defindex;quality[;modifiers], same
- * modifier order), just with the ";" separators percent-encoded in the
- * URL itself — confirmed against real pricedb.io URLs: "Strange
- * Australium Ambassador" -> https://pricedb.io/item/61%3B11%3Baustralium,
- * "Vintage Earbuds" -> https://pricedb.io/item/143%3B3, "Non-Craftable
- * Earbuds" -> https://pricedb.io/item/143%3B6%3Buncraftable, "Unusual
- * Burning Flames Burning Bandana" (effect id 13) ->
- * https://pricedb.io/item/30091%3B5%3Bu13, "Terrifying Trove Case" #145
- * -> https://pricedb.io/item/5960%3B6%3Bc145, "Non-Craftable Unlocked
- * Winter 2016 Cosmetic Case" #105 ->
- * https://pricedb.io/item/5865%3B6%3Buncraftable%3Bc105.
- *
- * @param {string} name - base item name, no quality/killstreak/Non-Craftable prefix (matches the TF2 schema's own item_name)
- * @param {string} [quality="Unique"]
- * @param {object} [options]
- * @param {boolean} [options.craftable=true]
- * @param {number} [options.ksTier] - killstreak tier (1 basic, 2 specialized, 3 professional)
- * @param {boolean} [options.australium=false]
- * @param {boolean} [options.festivized=false] - see marketplaceTfUrl()'s own doc for why this is named `festivized`, not `festive`
- * @param {string|number} [options.effectId] - Unusual effect id
- * @param {string|number} [options.crateNumber] - crate/case series number — several crate types share one defindex and are only distinguished by this, e.g. "Bone-Chilling Bonanza Case" -> `5952;6;c142`
- * @param {string} [options.skin] - War Paint texture name — confirmed live: "Isotope Flower Power Medi Gun (Field-Tested)" -> `15097;15;u702;w3;pk72` (that defindex is the item's own Decorated-weapon-specific one, not the plain weapon's — see buildTf2Sku()'s own doc for why this repo can't resolve it yet)
- * @param {string} [options.condition] - wear tier name, e.g. "Field-Tested" — only meaningful alongside `skin`
- * @param {number} [options.paintkitId] - the skin's own numeric paintkit id (not bundled anywhere in this repo yet — caller must already have it)
- * @returns {Promise<string|null>} null if the item name isn't in the schema
+ * @brief Builds the pricedb.io item page URL for an item, keyed by its sku.
+ * @param name Bare item name (the schema's item_name).
+ * @param quality Quality name; defaults to "Unique".
+ * @param options ItemLinkOptions — reads craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId.
+ * @return {Promise<string|null>} The item page URL, or null when `name` is empty or not in the schema.
+ * @example pricedbUrl("Burning Bandana", "Unusual", { effectId: 13 })
+ *   -> https://pricedb.io/item/30091%3B5%3Bu13
+ * @example pricedbUrl("Ambassador", "Strange", { australium: true })
+ *   -> https://pricedb.io/item/61%3B11%3Baustralium
  */
-export async function pricedbUrl(name, quality = "Unique", options = {}) {
-  const { craftable = true, ksTier, australium = false, festivized = false, effectId, crateNumber, skin, condition, paintkitId } = options;
+export async function pricedbUrl(name, quality = TF2_QUALITY.UNIQUE, options = {}) {
+  const sku = await resolveTf2Sku(name, quality, options);
+  if (!sku) return null;
 
-  const defindex = await resolveDefindex(name, crateNumber);
-  if (defindex == null) return null;
-
-  const sku = buildTf2Sku(defindex, quality, { craftable, ksTier, australium, festivized, effectId, crateNumber, skin, condition, paintkitId });
   return `https://pricedb.io/item/${encodeURIComponent(sku.join(";"))}`;
 }
 
-// Alphabet liquidTfUrl() below encodes defindex/quality id/effect id/
-// crate number with — confirmed against real liquid.tf URLs (see that
-// function's own doc): digits 0-9, then uppercase A-Z, then lowercase
-// a-z, most significant digit first, no padding (e.g. 143 -> "2J", not
-// "02J" or "2j").
-const LIQUID_TF_BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-function toLiquidTfBase62(n) {
-  if (n === 0) return "0";
-  let s = "";
-  for (let v = n; v > 0; v = Math.floor(v / 62)) {
-    s = LIQUID_TF_BASE62_ALPHABET[v % 62] + s;
-  }
-  return s;
-}
-
 /**
- * liquid.tf item-listing URL. Everything numeric in it (defindex,
- * quality id, Unusual effect id, crate/case series number) is base62
- * rather than decimal — confirmed against real liquid.tf URLs: Earbuds
- * (defindex 143, Unique) -> https://liquid.tf/listing/earbuds-2J-6,
- * Mann Co. Supply Crate Key (defindex 5021) ->
- * .../mann-co-supply-crate-key-1Iz-6. The quality segment being base62
- * too (not just the defindex) only shows up once a quality id reaches
- * two base62 digits — confirmed "Haunted Voodoo-Cursed Pyro Soul"
- * (Haunted = quality id 13) -> .../haunted-voodoo-cursed-pyro-soul-1Si-D
- * (quality segment "D", which only decodes as base62 13 — a decimal "13"
- * would need two characters like the defindex does). Unusual effect id
- * and crate number follow the same rule: "It's a Secret to Everybody
- * Scotsman's Stove Pipe" (effect 46, "It's A Secret To Everybody") ->
- * .../its-a-secret-to-everybody-scotsmans-stove-pipe-1w-5-uk ("uk" =
- * "u" + base62(46)), "Summer 2024 Cosmetic Case" #144 ->
- * .../summer-2024-cosmetic-case-1Y7-6-c2K ("c2K" = "c" + base62(144)).
- *
- * Killstreak tier and the uncraftable/australium flags are NOT base62 —
- * confirmed "kt-3" (plain decimal, same as marketplace.tf/pricedb.io)
- * and literal "uncraftable"/"australium" words: "Genuine Professional
- * Killstreak Sharp Dresser" ->
- * .../genuine-professional-killstreak-sharp-dresser-AI-1-kt-3, "Strange
- * Australium Medi Gun" -> .../strange-australium-medi-gun-3P-B-australium,
- * "Non-Craftable Boo Balloon" -> .../non-craftable-boo-balloon-Ex-6-uncraftable.
- *
- * The slug itself is the full descriptive name Steam would show
- * (Non-Craftable, then quality, then killstreak tier, then Australium,
- * then the item name — matching the order in the confirmed examples
- * above) — lowercased, apostrophes stripped outright (not hyphenated:
- * "Bill's Hat" -> "bills-hat"), every other run of non-alphanumeric
- * characters (periods included — confirmed "B.M.O.C." ->
- * .../b-m-o-c-Ak-6, each "." becomes its own "-", not stripped like
- * mannco.store does) collapsed to a single "-". A crate's series number
- * only appears in the slug when the item's own name is genuinely
- * ambiguous without it (`isAmbiguousSeries`, same convention as
- * stnTradingUrl() — confirmed "Summer 2024 Cosmetic Case" #144, an
- * unambiguous name, has no number anywhere in its slug even though the
- * "c2K" modifier is still there); Unusuals substitute the effect name
- * for the quality word instead of adding one (no literal "Unusual" text
- * anywhere in the confirmed example above — same convention as
- * mannco.store's `effectName` prepend). Taunts are the one further
- * exception: "Taunt: " and a leading "The " are dropped from the slug
- * only (not from `name`, which still needs the schema's real "Taunt:
- * The X" key for the defindex lookup below) — confirmed "Taunt: The
- * Schadenfreude" (defindex 463) -> .../schadenfreude-7T-6, not
- * .../taunt-the-schadenfreude-7T-6.
- *
- * No confirmed Festivized handling exists for this site (no real
- * example seen with one) — `festivized` in `options` is intentionally
- * not read here.
- *
- * @param {string} name - base item name, no quality/killstreak/Non-Craftable prefix (matches the TF2 schema's own item_name, "Taunt: " included for taunts)
- * @param {string} [quality="Unique"]
- * @param {object} [options]
- * @param {boolean} [options.craftable=true]
- * @param {number} [options.ksTier] - killstreak tier (1 basic, 2 specialized, 3 professional)
- * @param {boolean} [options.australium=false]
- * @param {string|number} [options.effectId] - Unusual effect id
- * @param {string} [options.effectName] - Unusual effect name, e.g. "Frostbite" — used in the slug only (see doc above); the link still resolves without it, just with a less specific slug
- * @param {string|number} [options.crateNumber] - crate/case series number, always passed through to the defindex lookup and the "c" modifier when known (same as marketplace.tf/pricedb.io)
- * @param {boolean} [options.isAmbiguousSeries=false] - whether to also bake "Series #<crateNumber>" into the slug text — see doc above
- * @returns {Promise<string|null>} null if the item name isn't in the schema
+ * @brief Builds the liquid.tf item listing URL for an item.
+ * @param name Bare item name (the schema's item_name, "Taunt: " included for taunts).
+ * @param quality Quality name; defaults to "Unique".
+ * @param options ItemLinkOptions — reads craftable, ksTier, australium, effectId, effectName, crateNumber, isAmbiguousSeries.
+ * @return {Promise<string|null>} The listing URL, or null when `name` is empty or not in the schema.
+ * @throws {RangeError} When the defindex, effect id or crate number isn't a non-negative integer.
+ * @example liquidTfUrl("Scotsman's Stove Pipe", "Unusual", { effectId: 46, effectName: "It's a Secret to Everybody" })
+ *   -> https://liquid.tf/listing/its-a-secret-to-everybody-scotsmans-stove-pipe-1w-5-uk
+ * @example liquidTfUrl("Sharp Dresser", "Genuine", { ksTier: 3 })
+ *   -> https://liquid.tf/listing/genuine-professional-killstreak-sharp-dresser-AI-1-kt-3
  */
-export async function liquidTfUrl(name, quality = "Unique", options = {}) {
-  const {
-    craftable = true, ksTier, australium = false, effectId, effectName, crateNumber, isAmbiguousSeries = false,
-  } = options;
+export async function liquidTfUrl(name, quality = TF2_QUALITY.UNIQUE, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input) return null;
 
-  const defindex = await resolveDefindex(name, crateNumber);
+  const defindex = await resolveDefindex(input.baseName, input.crateNumber);
   if (defindex == null) return null;
 
-  const qualityId = TF2_QUALITY_IDS[quality] ?? TF2_QUALITY_IDS.Unique;
+  const { ksTier, australium, effectId } = options;
+  const qualityId = TF2_QUALITY_IDS[input.quality] ?? TF2_QUALITY_IDS[TF2_QUALITY.UNIQUE];
 
-  const isTaunt = /^Taunt:\s*/i.test(name);
-  let slugName = isTaunt ? name.replace(/^Taunt:\s*/i, "").replace(/^The\s+/i, "") : name;
-  if (crateNumber != null && isAmbiguousSeries) slugName += ` Series #${crateNumber}`;
+  let slugName = TF2_TAUNT_PREFIX_RE.test(input.baseName)
+    ? input.baseName.replace(TF2_TAUNT_PREFIX_RE, "").replace(TF2_LEADING_THE_RE, "")
+    : input.baseName;
+  if (input.crateNumber != null && options.isAmbiguousSeries) slugName += ` Series #${input.crateNumber}`;
 
-  const qualityText = quality === "Unusual" ? (effectName ?? "") : quality !== "Unique" ? quality : "";
-  const ksText = ksTier === 3 ? "Professional Killstreak" : ksTier === 2 ? "Specialized Killstreak" : ksTier === 1 ? "Killstreak" : "";
-
-  const fullDisplayName = [
-    craftable ? "" : "Non-Craftable",
-    qualityText,
-    ksText,
-    australium ? "Australium" : "",
+  const fullDisplayName = joinNameParts([
+    input.craftable ? "" : TF2_NAME_WORDS.NON_CRAFTABLE,
+    composeQualityText(input.baseName, input.quality, input.effectName, UNUSUAL_STYLE.EFFECT_ONLY),
+    ...composeModifierWords(input.baseName, options, { festivized: false }),
     slugName,
-  ].filter(Boolean).join(" ");
+  ]);
+  const slug = slugifyAlphanumeric(fullDisplayName.replace(/'/g, ""));
 
-  const slug = fullDisplayName
-    .toLowerCase()
-    .replace(/'/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  const parts = [slug, toLiquidTfBase62(defindex), toLiquidTfBase62(qualityId)];
-  if (!craftable) parts.push("uncraftable");
+  const parts = [slug, encodeLiquidTfBase62(Number(defindex)), encodeLiquidTfBase62(qualityId)];
+  if (!input.craftable) parts.push("uncraftable");
   if (australium) parts.push("australium");
   if (ksTier) parts.push(`kt-${ksTier}`);
-  if (effectId != null) parts.push(`u${toLiquidTfBase62(Number(effectId))}`);
-  if (crateNumber != null) parts.push(`c${toLiquidTfBase62(Number(crateNumber))}`);
+  if (effectId != null) parts.push(`u${encodeLiquidTfBase62(Number(effectId))}`);
+  if (input.crateNumber != null) parts.push(`c${encodeLiquidTfBase62(Number(input.crateNumber))}`);
 
   return `https://liquid.tf/listing/${parts.join("-")}`;
 }
 
 /**
- * crate.tf item page — crates/cases only. Keyed by the same
- * defindex/quality/crate-number sku marketplace.tf uses, but "-"
- * separated instead of ";" — confirmed against three real crate.tf
- * URLs: "End of the Line Community Crate #87" ->
- * https://crate.tf/item/5774-6-c87, "Crimson Cache Case #133" ->
- * https://crate.tf/item/5928-6-c133.
- *
- * One-off reward/unlock crates with no series/case number at all (e.g.
- * "Unlocked Cosmetic Crate Multi-Class" — same one flagged by
- * ITEM_NAME_QUIRKS' steamMarketOmitsNonCraftablePrefix for a related
- * reason: it has no craftable variant to disambiguate from either) use
- * "uncraftable" as the third sku segment instead of "c<N>" — confirmed:
- * "Non-Craftable Unlocked Cosmetic Crate Multi-Class" ->
- * https://crate.tf/item/5860-6-uncraftable, no crate number anywhere.
- *
- * `quality` is accepted for signature consistency with every other
- * builder here, but real crates are always Unique quality (the sku's
- * quality segment is hardcoded accordingly) — it's ignored.
- *
- * @param {string} name - bare crate/case name, no "#N"/"Series #N" suffix (matches the TF2 schema's own item_name)
- * @param {string} [quality] - ignored, see doc above
- * @param {object} [options]
- * @param {string|number} [options.crateNumber] - crate/case series number (the "#142" backpack.tf shows, "Series #34" on stntrading.eu) — omit only for a one-off reward crate with no series number at all
- * @param {boolean} [options.craftable=true] - only consulted when crateNumber is omitted, to build the "uncraftable" sku variant above
- * @returns {Promise<string|null>} null if the item name isn't in the schema, or if there's neither a crate number nor a Non-Craftable variant to key off
+ * @brief Builds the crate.tf item page URL for a crate or case.
+ * @param name Bare crate/case name (the schema's item_name).
+ * @param quality Accepted for signature consistency, ignored.
+ * @param options ItemLinkOptions — reads crateNumber, craftable.
+ * @return {Promise<string|null>} The item page URL, or null when `name` is empty, isn't a crate/case, isn't in the schema, or has neither a crate number nor a Non-Craftable variant.
+ * @example crateTfUrl("End of the Line Community Crate", undefined, { crateNumber: 87 })
+ *   -> https://crate.tf/item/5774-6-c87
+ * @example crateTfUrl("Unlocked Cosmetic Crate Multi-Class", undefined, { craftable: false })
+ *   -> https://crate.tf/item/5860-6-uncraftable
  */
 export async function crateTfUrl(name, quality, options = {}) {
-  const { crateNumber, craftable = true } = options;
+  const input = normalizeItemInput(name, quality, options);
+  if (!input || !isCrateOrCase(input.baseName)) return null;
 
-  const defindex = await resolveDefindex(name, crateNumber);
+  const defindex = await resolveDefindex(input.baseName, input.crateNumber);
   if (defindex == null) return null;
 
-  if (crateNumber != null) {
-    return `https://crate.tf/item/${defindex}-${TF2_QUALITY_IDS.Unique}-c${crateNumber}`;
-  }
-  if (!craftable) {
-    return `https://crate.tf/item/${defindex}-${TF2_QUALITY_IDS.Unique}-uncraftable`;
-  }
+  const uniqueId = TF2_QUALITY_IDS[TF2_QUALITY.UNIQUE];
+  if (input.crateNumber != null) return `https://crate.tf/item/${defindex}-${uniqueId}-c${input.crateNumber}`;
+  if (!input.craftable) return `https://crate.tf/item/${defindex}-${uniqueId}-uncraftable`;
   return null;
 }
 
 /**
- * loadout.tf character preview — renders an Unusual effect applied to
- * one cosmetic item on a TF2 class model, for actually seeing what an
- * effect looks like rather than just reading its name.
- *
- * The URL's JSON payload uses loadout.tf's own partial encoding, not
- * plain `encodeURIComponent` — only "{", "}" and '"' are
- * percent-encoded, everything else (":", ",", "[", "]") stays literal.
- * Confirmed against a real loadout.tf URL: defindex 1158, effect 413,
- * npc "spy" ->
- * https://loadout.tf/@jsonloadout/%7B%22name%22:%22tf2tu%22,%22characters%22:[%7B%22npc%22:%22spy%22,%22items%22:[%7B%22id%22:%221158%22%7D],%22effects%22:[%7B%22id%22:413%7D]%7D]%7D
- * — the item id is sent as a string, the effect id as a number
- * (confirmed distinct in that same example).
- *
- * @param {string|number} itemDefindex - the item's schema defindex (not its name — the caller resolves that first, e.g. via resolveDefindex())
- * @param {string|number} effectId - the Unusual effect's numeric id
- * @param {string} [npc="spy"] - which TF2 class to render the item on. No bundled item->class data exists to pick this correctly per item, so every caller currently just accepts the default rather than guessing — a class-locked cosmetic may render wrong until that data exists.
- * @returns {string}
+ * @brief Builds the loadout.tf character preview URL showing an Unusual's effect on the item.
+ * @param name Bare item name (the schema's item_name).
+ * @param quality Quality name; anything but "Unusual" gets no link.
+ * @param options ItemLinkOptions — reads effectId, npc.
+ * @return {Promise<string|null>} The preview URL, or null when the item isn't an Unusual, has no numeric effect id, or isn't in the schema.
+ * @example loadoutTfUrl("Team Captain", "Unusual", { effectId: 13 })
+ *   -> https://loadout.tf/@jsonloadout/%7B%22name%22:%22tf2tu%22,%22characters%22:[%7B%22npc%22:%22spy%22,%22items%22:[%7B%22id%22:%22378%22%7D],%22effects%22:[%7B%22id%22:13%7D]%7D]%7D
  */
-export function loadoutTfUrl(itemDefindex, effectId, npc = "spy") {
+export async function loadoutTfUrl(name, quality, options = {}) {
+  const input = normalizeItemInput(name, quality, options);
+  if (!input || input.quality !== TF2_QUALITY.UNUSUAL) return null;
+
+  const effectId = Number(options.effectId);
+  if (options.effectId == null || !Number.isFinite(effectId)) return null;
+
+  const defindex = await resolveDefindex(input.baseName);
+  if (defindex == null) return null;
+
   const payload = {
-    name: "tf2tu",
-    characters: [{ npc, items: [{ id: String(itemDefindex) }], effects: [{ id: Number(effectId) }] }],
+    name: LOADOUT_TF_PROFILE_NAME,
+    characters: [{
+      npc: options.npc ?? LOADOUT_TF_DEFAULT_NPC,
+      items: [{ id: String(defindex) }],
+      effects: [{ id: effectId }],
+    }],
   };
   const encoded = JSON.stringify(payload).replace(/[{}"]/g, (ch) => ({ "{": "%7B", "}": "%7D", "\"": "%22" }[ch]));
   return `https://loadout.tf/@jsonloadout/${encoded}`;
 }
 
 /**
- * backpack.tf Classifieds "sell" listing draft for one specific item —
- * unlike every other builder here, this isn't derivable from the
- * item's name/quality/etc. at all, just its Steam asset id, so it's
- * the one exception to the `(name, quality, options)` shape.
- * @param {string|number} assetId
+ * @brief Builds the scrap.tf keys market URL — the site has no per-item page, so only keys get a link.
+ * @param name Bare item name.
+ * @param quality Accepted for signature consistency, ignored.
+ * @param options ItemLinkOptions — no fields are read.
+ * @return The keys market URL for a Mann Co. Supply Crate Key, else null.
+ * @example scrapTfKeysUrl("Mann Co. Supply Crate Key", "Unique")
+ *   -> https://scrap.tf/keys
+ */
+export function scrapTfKeysUrl(name, quality, options = {}) {
+  return buildKeysMarketUrl("https://scrap.tf/keys", name, quality, options);
+}
+
+/**
+ * @brief Builds the quicksell.store keys market URL — the site has no per-item page, so only keys get a link.
+ * @param name Bare item name.
+ * @param quality Accepted for signature consistency, ignored.
+ * @param options ItemLinkOptions — no fields are read.
+ * @return The keys market URL for a Mann Co. Supply Crate Key, else null.
+ * @example quicksellStoreKeysUrl("Mann Co. Supply Crate Key", "Unique")
+ *   -> https://quicksell.store/keys
+ */
+export function quicksellStoreKeysUrl(name, quality, options = {}) {
+  return buildKeysMarketUrl("https://quicksell.store/keys", name, quality, options);
+}
+
+/**
+ * @brief Builds the cobra.tf keys market URL — the site has no per-item page, so only keys get a link.
+ * @param name Bare item name.
+ * @param quality Accepted for signature consistency, ignored.
+ * @param options ItemLinkOptions — no fields are read.
+ * @return The keys market URL for a Mann Co. Supply Crate Key, else null.
+ * @example cobraTfKeysUrl("Mann Co. Supply Crate Key", "Unique")
+ *   -> https://cobra.tf/keys
+ */
+export function cobraTfKeysUrl(name, quality, options = {}) {
+  return buildKeysMarketUrl("https://cobra.tf/keys", name, quality, options);
+}
+
+/**
+ * @brief Returns a site's keys market URL when the item is a Mann Co. Supply Crate Key.
+ * @param keysPageUrl The site's keys market page.
+ * @param name Bare item name.
+ * @param quality Quality name.
+ * @param options The caller's ItemLinkOptions.
+ * @return `keysPageUrl` for a key, else null.
+ */
+function buildKeysMarketUrl(keysPageUrl, name, quality, options) {
+  const input = normalizeItemInput(name, quality, options);
+  return input && TF2_CURRENCY.keys.nameRe.test(input.baseName) ? keysPageUrl : null;
+}
+
+/**
+ * @brief Resolves link entries whose hrefs may be promises, keeping only the ones with a URL and logging any that failed.
+ * @param entries Link entries `{label, href}`; `href` is a URL, null, or a Promise of either.
+ * @return {Promise<Array<{label: string, href: string}>>} The entries that have a URL, in their original order.
+ * @throws {TypeError} When `entries` isn't an array.
+ * @example await resolveItemLinks([{ label: "Wiki", href: "https://wiki.teamfortress.com/wiki/Earbuds" }, { label: "crate.tf", href: Promise.resolve(null) }])
+ *   -> [{ label: "Wiki", href: "https://wiki.teamfortress.com/wiki/Earbuds" }]
+ */
+export async function resolveItemLinks(entries) {
+  if (!Array.isArray(entries)) throw new TypeError("entries must be an array");
+
+  const settled = await Promise.allSettled(entries.map((entry) => entry.href));
+  return entries.flatMap((entry, index) => {
+    const result = settled[index];
+    if (result.status === "rejected") {
+      console.warn(`[TF2Utils] ${entry.label} link failed:`, result.reason);
+      return [];
+    }
+    return result.value ? [{ label: entry.label, href: result.value }] : [];
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Exceptions to the `(name, quality, options)` shape
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Builds the backpack.tf Classifieds "sell" listing draft URL for one owned item.
+ * @param assetId The item's Steam asset id.
+ * @return The sell-draft URL, or null when `assetId` is missing or empty.
+ * @example backpackSellUrl("15234567890")
+ *   -> https://backpack.tf/classifieds/sell/15234567890
  */
 export function backpackSellUrl(assetId) {
+  if (assetId == null || String(assetId).trim() === "") return null;
   return `https://backpack.tf/classifieds/sell/${assetId}`;
 }
 
 /**
- * backpack.tf (or next.backpack.tf) item history page for one specific
- * item — same exception as backpackSellUrl() above: keyed by the Steam
- * asset id alone, not name/quality/etc.
- * @param {string|number} assetId
- * @param {object} [options]
- * @param {boolean} [options.next=false] - use next.backpack.tf instead of backpack.tf
+ * @brief Builds the backpack.tf (or next.backpack.tf) history page URL for one item.
+ * @param assetId The item's Steam asset id.
+ * @param options Reads `next` (default false).
+ * @return The history URL, or null when `assetId` is missing or empty.
+ * @example backpackHistoryUrl("15234567890")
+ *   -> https://backpack.tf/item/15234567890
+ * @example backpackHistoryUrl("15234567890", { next: true })
+ *   -> https://next.backpack.tf/item/15234567890
  */
 export function backpackHistoryUrl(assetId, options = {}) {
-  const { next = false } = options;
+  if (assetId == null || String(assetId).trim() === "") return null;
+  const { next = false } = options ?? {};
   return `https://${next ? "next." : ""}backpack.tf/item/${assetId}`;
 }
 
-/** posts.tf's plain search results page — no query params, since it doesn't read search state from the URL. */
+/** posts.tf's search results page. */
 export const POSTS_TF_SEARCH_RESULTS_URL = "https://posts.tf/posts/search/results";
 
 /**
- * posts.tf search request body. Takes arrays of items rather than one
- * item's name/quality/etc., so this is the other exception to the
- * `(name, quality, options)` shape.
- *
- * posts.tf's search isn't URL-driven — the site itself only exposes a
- * POST https://posts.tf/api/posts/search?page=N endpoint, taking this
- * body. So there's no link to build; the caller sends this to
- * background.js (SET_POSTS_TF_SEARCH) before navigating to
- * POSTS_TF_SEARCH_RESULTS_URL, and posts.tf/autoSearch/content.js
- * reads it back (GET_POSTS_TF_SEARCH) once loaded there and issues the
- * request itself — same-origin at that point, no CORS/host permission
- * needed the way a cross-origin fetch from another site would require.
- *
- * @param {Array<{defindex: number, quality: number}>} userItems
- * @param {object} [opts]
- * @param {Array<{defindex: number, quality: number}>} [opts.partnerItems]
- * @param {string} [opts.description]
- * @param {boolean} [opts.matchAllItems]
+ * @brief Builds the posts.tf search request body for a set of items.
+ * @param userItems Items on the user's side, each `{defindex, quality}` (quality as its numeric id).
+ * @param opts Reads `partnerItems` (default []), `description` (default ""), `matchAllItems` (default false).
+ * @return The request body `{userItems, partnerItems, description, matchAllItems}`.
+ * @throws {TypeError} When `userItems` or `opts.partnerItems` isn't an array.
+ * @example postsTfSearchPayload([{ defindex: 378, quality: 5 }])
+ *   -> { userItems: [{ defindex: 378, quality: 5 }], partnerItems: [], description: "", matchAllItems: false }
  */
 export function postsTfSearchPayload(userItems, { partnerItems = [], description = "", matchAllItems = false } = {}) {
+  if (!Array.isArray(userItems)) throw new TypeError("userItems must be an array");
+  if (!Array.isArray(partnerItems)) throw new TypeError("partnerItems must be an array");
   return { userItems, partnerItems, description, matchAllItems };
 }

@@ -37,7 +37,11 @@
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/inventoryFetchBridge
  */
 
-const INVENTORY_URL_RE = /\/inventory\/\d+\/440\/2(?:\?|$)/;
+// Classic main-world script (no `import`): 440/2 are a manually-synced
+// copy of TF2_APPID/TF2_CONTEXTID in utils/constants/tf2Economy.js.
+const TF2_APPID = 440;
+const TF2_CONTEXTID = 2;
+const INVENTORY_URL_RE = new RegExp(`/inventory/\\d+/${TF2_APPID}/${TF2_CONTEXTID}(?:\\?|$)`);
 
 // assetid -> that item's description object (from the response's own
 // `descriptions[]` array, matched via classid_instanceid) plus its own

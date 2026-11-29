@@ -43,6 +43,7 @@
 import { TF2_APPID, TF2_CONTEXTID } from "../../utils/constants/tf2Economy.js";
 import { COLOR_ACCENT, COLOR_METAL, COLOR_PANEL_BG } from "../../utils/constants/colors.js";
 import { getSettings } from "../../utils/settings.js";
+import { findTf2InventoryContainer, isTf2InventoryActive } from "../../utils/steamInventory.js";
 import { TF2_CURRENCY, toScrap, formatRefined, parseRefined } from "../../utils/tf2Currency.js";
 
 const PANEL_ID  = "tf2utils-inv-currency-panel";
@@ -516,32 +517,19 @@ function insertPanel(panel, anchor) {
   anchor.insertAdjacentElement("afterend", panel);
 }
 
-/** Finds the TF2 inventory grid container, regardless of the owner's steamid64. */
-function findTf2Container() {
-  return document.querySelector('[id^="inventory_"][id$="_440_2"]');
-}
-
-function isTf2Active() {
-  // Steam sets the URL hash to the active appid when switching tabs.
-  if (location.hash) return location.hash === "#440";
-  // No hash yet on first load — fall back to the container's own visibility.
-  const container = findTf2Container();
-  return !!container && container.style.display !== "none";
-}
-
 /** Main export — call once per page load. */
 export function showInventoryCurrencyCounter() {
   let loaded = false;
 
   async function tryLoad() {
-    if (!isTf2Active()) {
+    if (!isTf2InventoryActive()) {
       document.getElementById(PANEL_ID)?.remove();
       loaded = false;
       return;
     }
     if (loaded) return;
 
-    const anchor = document.querySelector(".filter_ctn.inventory_filters") || findTf2Container()?.parentElement;
+    const anchor = document.querySelector(".filter_ctn.inventory_filters") || findTf2InventoryContainer()?.parentElement;
     if (!anchor) return; // not rendered yet — a later retry/observer tick will catch it
 
     loaded = true;
