@@ -7,6 +7,9 @@
  * scripts and can't use static import — see utils/constants/README.md.
  */
 
+/** Valve's Unusual quality color (#8650AC) as the browser reports a computed CSS color. */
+export const TF2_UNUSUAL_COLOR_RGB = "rgb(134, 80, 172)";
+
 export const COLOR_ACCENT   = "#B35112"; // brown/orange — keys, primary actions
 export const COLOR_DANGER   = "#9D312F"; // red — clear/danger, "you" side
 export const COLOR_INFO     = "#395C78"; // blue — "them"/partner side

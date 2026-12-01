@@ -59,6 +59,9 @@ export const TF2_STRANGE_PART_RE = /^Strange Part:/i;
 /** The word "key" — tells "Mann Co. Supply Crate Key" apart from the crate itself. */
 export const TF2_KEY_WORD_RE = /\bkey\b/i;
 
+/** An Unusual's "★ Unusual Effect: <name>" description line; group 1 is the effect name. */
+export const TF2_UNUSUAL_EFFECT_LINE_RE = /Unusual Effect:\s*(.+)/i;
+
 /** Items that only exist as Unusual quality, so their name identifies them without an effect. */
 export const TF2_ALWAYS_UNUSUAL_ITEM_NAMES = Object.freeze([
   "Haunted Metal Scrap",
