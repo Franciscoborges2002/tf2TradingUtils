@@ -65,6 +65,12 @@
       "js": ["./steamTradeOffer/pageContext/content.js"],
       "world": "MAIN",
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://steamcommunity.com/tradeoffer/*"],
+      "js": ["./steamTradeOffer/unusualEffectBackground/pageBridge.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
     }
   ],
 
