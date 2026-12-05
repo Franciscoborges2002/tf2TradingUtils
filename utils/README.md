@@ -19,7 +19,9 @@ Shared code used across the extension's content scripts, split into standalone m
 | `tf2ItemName.js` | General TF2 item-name text helpers — parsing a Steam-style name into its qualifiers (`parseSteamItemName()`), killstreak prefixes, site name corrections, Unusual checks. |
 | `unusualEffects.js` | Unusual effect id/name lookup helpers, built from `UnusualIds.js`. |
 | `UnusualIds.js` | The bundled Unusual particle effect id↔name mapping data itself. |
-| `steamInventory.js` | Shared DOM helpers for steamcommunity.com's inventory page (which tab/owner is active, the selected item's panel, its description block, etc.). |
+| `steamInventory.js` | Shared DOM helpers for steamcommunity.com's inventory page (which tab/owner is active, the selected item's panel, its description block, etc.), plus `requestInventoryItemMap()` to get inventoryFetchBridge's item data. |
+| `itemAttributes.js` | Detects which attributes (spells, killstreak, name/description tag, paint, strange parts, Festivized, uncraftable, not tradable/marketable) an item has from Steam's item data, plus the page's Steam language. |
+| `itemAttributeIcons.js` | Draws those attributes as a row of small icons on a Steam item tile. |
 | `settings.js` | Canonical shape plus read/validate/update helpers for the popup's Settings, backed by `chrome.storage.local`. |
 | `icons.js` | Loads and caches the bundled SVG icons. |
 | `functions.js` | Small standalone helper(s) not tied to any of the above. |

@@ -180,3 +180,21 @@ export function getUnusualEffectName(root) {
 
   return line.textContent.replace(/^.*Unusual Effect:\s*/i, "").trim() || null;
 }
+
+const INVENTORY_BRIDGE_TIMEOUT_MS = 3000;
+
+/**
+ * @brief Asks steamcommunity.com/inventoryFetchBridge (page's own JS world) for every TF2 item it has seen in the page's inventory requests so far.
+ * @return {Promise<Map<string, object>>} assetid -> Steam's item description object; empty when the bridge doesn't answer in time.
+ */
+export function requestInventoryItemMap() {
+  return new Promise((resolve) => {
+    const eventId = `tf2utils_invmap_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const timeout = setTimeout(() => resolve(new Map()), INVENTORY_BRIDGE_TIMEOUT_MS);
+    window.addEventListener(eventId, (e) => {
+      clearTimeout(timeout);
+      resolve(e.detail?.map ?? new Map());
+    }, { once: true });
+    window.dispatchEvent(new CustomEvent("tf2utils_inv_get_map", { detail: { eventId } }));
+  });
+}
