@@ -46,6 +46,12 @@ async function scriptRouter() {
       "unusualEffectBackground",
       "https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/unusualEffectBackground",
     ]);
+
+    loadItemAttributeIcons();
+    EXT_SCRIPT_INFO.scripts.push([
+      "itemAttributeIcons",
+      "https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/itemAttributeIcons",
+    ]);
   }
 
   if(url.pathname.includes("profile") || url.pathname.includes("id")){
@@ -235,6 +241,15 @@ function loadItemDescriptionToggle() {
     new MutationObserver(() => addItemDescriptionToggle())
       .observe(target, { childList: true, subtree: true });
   })();
+}
+
+function loadItemAttributeIcons() {
+  (async () => {
+    const { addItemAttributeIcons } = await import(
+      chrome.runtime.getURL("steamcommunity.com/itemAttributeIcons/content.js")
+    );
+    addItemAttributeIcons();
+  })().catch((err) => console.warn("[TF2TradingUtils] itemAttributeIcons failed to load:", err));
 }
 
 function loadUnusualEffectBackground() {
