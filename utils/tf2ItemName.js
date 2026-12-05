@@ -14,6 +14,7 @@ import {
   TF2_KILLSTREAK_TIERS_LONGEST_FIRST,
   TF2_NAME_WORDS,
   TF2_STRANGE_PART_RE,
+  TF2_UNUSUALIFIER_RE,
 } from "./constants/tf2ItemNames.js";
 
 // Quality words Steam shows as leading name text (Unique/Normal never are).
@@ -117,11 +118,21 @@ export function applyNameCorrections(name, corrections) {
 /**
  * @brief Reports whether a listing's item name is an Unusual whose effect the name alone can't tell — anything with "Unusual" in it except items that only exist as Unusual.
  * @param itemName The item name as a listing shows it.
- * @return True for e.g. "Unusual Team Captain"; false for "Haunted Metal Scrap" or a non-Unusual item.
+ * @return True for e.g. "Unusual Team Captain"; false for "Haunted Metal Scrap", an Unusualifier or a non-Unusual item.
  */
 export function isUnusualWithUnknownEffect(itemName) {
-  return itemName.includes(TF2_QUALITY.UNUSUAL)
-    && !TF2_ALWAYS_UNUSUAL_ITEM_NAMES.some((alwaysUnusual) => itemName.includes(alwaysUnusual));
+  return itemName.includes(TF2_QUALITY.UNUSUAL) && !isAlwaysUnusualItem(itemName);
+}
+
+/**
+ * @brief Reports whether an item only exists as Unusual quality, so it has no "Unusual Effect" of its own.
+ * @param itemName The item name, with or without qualifiers, e.g. "Unusual Horseless Headless Horsemann's Headtaker".
+ * @return True for TF2_ALWAYS_UNUSUAL_ITEM_NAMES items and Unusualifiers; false otherwise or when `itemName` isn't a string.
+ */
+export function isAlwaysUnusualItem(itemName) {
+  if (typeof itemName !== "string") return false;
+  return TF2_UNUSUALIFIER_RE.test(itemName)
+    || TF2_ALWAYS_UNUSUAL_ITEM_NAMES.some((alwaysUnusual) => itemName.includes(alwaysUnusual));
 }
 
 /**

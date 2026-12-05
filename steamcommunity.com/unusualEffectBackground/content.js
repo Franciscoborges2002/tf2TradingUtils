@@ -35,6 +35,7 @@ import { isTf2InventoryActive } from "../../utils/steamInventory.js";
 import { UnusualIds } from "../../utils/UnusualIds.js";
 import { getSettings } from "../../utils/settings.js";
 import { TF2_QUALITY } from "../../utils/constants/tf2Economy.js";
+import { isAlwaysUnusualItem } from "../../utils/tf2ItemName.js";
 
 // ─────────────────────────────────────────────────────────────
 // Grid-cell (inventory tile) backgrounds. Tiles carry no effect-name
@@ -99,6 +100,9 @@ async function applyGridCellBackgrounds() {
     // yet — not an error, it'll be picked up on a later scan.
     const desc = itemMap.get(assetid);
     if (!desc) continue;
+
+    // Always-Unusual items (e.g. the Headtaker) have no effect to show.
+    if (isAlwaysUnusualItem(desc.market_hash_name)) continue;
 
     const effectName = effectNameFromDescription(desc);
     if (!effectName) {
@@ -306,6 +310,7 @@ export function addUnusualEffectBackground() {
   const itemName = title.textContent.trim();
   if (!itemName) return false;
   if (!hasUnusualTag(container)) return false;
+  if (isAlwaysUnusualItem(itemName)) return false;
 
   const effectName = getEffectName(container);
   if (!effectName) {

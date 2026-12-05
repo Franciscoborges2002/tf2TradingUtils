@@ -1,3 +1,7 @@
+# Version 1.0.1 (v1.3.0)
+
+- Buy orders for an Unusualifier ("Unusual Taunt: … Unusualifier") now get the button too, its name identifies it fully, so it is no longer skipped as an Unusual with an unknown effect
+
 # Version 1.0.0
 
 - Added a button next to eligible listings that instantly sends the trade offer with the correct currency — no review step
