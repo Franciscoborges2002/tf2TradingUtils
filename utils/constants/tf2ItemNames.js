@@ -67,3 +67,6 @@ export const TF2_ALWAYS_UNUSUAL_ITEM_NAMES = Object.freeze([
   "Haunted Metal Scrap",
   "Horseless Headless Horsemann's Headtaker",
 ]);
+
+/** An Unusualifier ("Unusual Taunt: <taunt> Unusualifier") — always Unusual, turns a taunt into an Unusual taunt, has no effect of its own. */
+export const TF2_UNUSUALIFIER_RE = /\bUnusualifier\b/i;
