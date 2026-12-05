@@ -18,6 +18,7 @@ Shared code used across the extension's content scripts, split into standalone m
 | `tf2ItemSchema.js` | TF2 schema data and lookups — name↔defindex resolution, crate/case series numbers (`resolveCrateAttributes()`). |
 | `tf2ItemName.js` | General TF2 item-name text helpers — parsing a Steam-style name into its qualifiers (`parseSteamItemName()`), killstreak prefixes, site name corrections, Unusual checks. |
 | `unusualEffects.js` | Unusual effect id/name lookup helpers, built from `UnusualIds.js`. |
+| `unusualEffectBackground.js` | Draws an Unusual's particle effect image (itempedia.tf) behind its item icon — effect name → id, Unusual border check, measured and centered background modes. |
 | `UnusualIds.js` | The bundled Unusual particle effect id↔name mapping data itself. |
 | `steamInventory.js` | Shared DOM helpers for steamcommunity.com's inventory page (which tab/owner is active, the selected item's panel, its description block, etc.), plus `requestInventoryItemMap()` to get inventoryFetchBridge's item data. |
 | `itemAttributes.js` | Detects which attributes (spells, killstreak, name/description tag, paint, strange parts, Festivized, uncraftable, not tradable/marketable) an item has from Steam's item data, plus the page's Steam language. |

@@ -45,3 +45,5 @@ Item attribute icons read a few Steam description lines (spells, paint, strange 
 4. Run `node scripts/checkItemAttributeTexts.mjs` — it checks the language has every entry, each pattern matches its own samples, and no pattern is so broad it matches another entry's samples.
 
 A language without a block falls back to English, which simply finds none of those four attributes.
+
+`steamTradeOffer/pageContext/content.js`, `steamTradeOffer/unusualEffectBackground/pageBridge.js`, `steamcommunity.com/inventoryFetchBridge/content.js` and the per-site router `content.js` files (`backpack.tf/content.js`, `steamTradeOffer/content.js`, etc.) are declared directly in `manifest.json` without `"type": "module"`, so Chrome treats them as classic scripts — they can't use a static `import` statement at all. Those files keep local copies of whatever constants they need, with a comment pointing back here so they don't silently drift. If a value changes here, grep for it in `pageContext/content.js`, `unusualEffectBackground/pageBridge.js` and `inventoryFetchBridge/content.js` too.

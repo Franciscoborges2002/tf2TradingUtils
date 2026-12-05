@@ -76,6 +76,12 @@ async function scriptRouter() {
       "acceptTradeOffers",
       "https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/acceptTradeOffers",
     ]);
+
+    loadTradeOfferEffectBackground();
+    EXT_SCRIPT_INFO.scripts.push([
+      "tradeOfferEffectBackground",
+      "https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/tradeOfferEffectBackground",
+    ]);
   }
 
   if (url.pathname.includes("tradeoffers") || url.pathname.includes("tradehistory")) {
@@ -138,6 +144,15 @@ function loadAcceptTradeOffers() {
     );
     addAcceptTradeOffers();
   })();
+}
+
+function loadTradeOfferEffectBackground() {
+  (async () => {
+    const { addTradeOffersEffectBackground } = await import(
+      chrome.runtime.getURL("steamcommunity.com/tradeOfferEffectBackground/content.js")
+    );
+    await addTradeOffersEffectBackground();
+  })().catch((err) => console.warn("[TF2TradingUtils] tradeOfferEffectBackground failed:", err));
 }
 
 function loadGroupTradeItems() {

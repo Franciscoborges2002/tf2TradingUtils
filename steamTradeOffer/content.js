@@ -38,6 +38,14 @@ async function scriptRouter() {
     "https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/itemLinks",
   ]);
 
+  // Unusual effects show in both inventories and the trade slots, so this
+  // applies to a read-only offer too, not just while composing.
+  loadUnusualEffectBackground();
+  EXT_SCRIPT_INFO.scripts.push([
+    "Unusual Effect Background",
+    "https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/unusualEffectBackground",
+  ]);
+
   // Everything else only makes sense while actively composing an offer.
   if (!isNewOffer) return;
 
@@ -109,7 +117,16 @@ function loadItemLinks() {
   })();
 }
 
-/* 
+function loadUnusualEffectBackground() {
+  (async () => {
+    const { addTradeOfferEffectBackground } = await import(
+      chrome.runtime.getURL("steamTradeOffer/unusualEffectBackground/content.js")
+    );
+    addTradeOfferEffectBackground();
+  })();
+}
+
+/*
 Utility funtions to load scripts
 */
 function loadBotRep(bots) {
