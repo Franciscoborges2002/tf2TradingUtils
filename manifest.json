@@ -105,11 +105,6 @@
     }
   ],
   "icons": {
-    "256": "public/logos/png/icon_256.png",
-    "128": "public/logos/png/icon_128.png",
-    "64": "public/logos/png/icon_64.png",
-    "48": "public/logos/png/icon_48.png",
-    "32": "public/logos/png/icon_32.png",
-    "16": "public/logos/png/icon_16.png"
+    "128": "public/logos/png/icon_128.png"
   }
 }

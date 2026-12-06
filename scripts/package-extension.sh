@@ -9,7 +9,8 @@
 # (CHANGELOG.md, README.md, INSTALL.md — LICENSE is kept),
 # public/promotional/ (store-listing screenshots, never referenced by
 # any runtime code — confirmed via grep — so they'd only bloat the
-# package), .gitignore, .github/ (CI workflows, issue templates —
+# package), public/logos/svg/ (only the README uses them), scripts/
+# (developer tools like this one), .gitignore, .github/ (CI workflows, issue templates —
 # none of it part of the extension), and website/ (the project's
 # landing page, a separate thing from the extension itself). Using
 # `git ls-files` rather than copying the working tree
@@ -42,6 +43,8 @@ mkdir -p "$STAGING_DIR"
 git ls-files \
   | grep -Ev '(^|/)(CHANGELOG|README|INSTALL)\.md$' \
   | grep -Ev '^public/promotional/' \
+  | grep -Ev '^public/logos/svg/' \
+  | grep -Ev '^scripts/' \
   | grep -Ev '^\.gitignore$' \
   | grep -Ev '^\.github/' \
   | grep -Ev '^website/' \
