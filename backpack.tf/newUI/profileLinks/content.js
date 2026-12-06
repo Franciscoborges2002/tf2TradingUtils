@@ -1,53 +1,20 @@
-/*
-@TF2TradingUtils
-Description:
-Adds external profile links (Rep.TF, posts.tf, backpack.tf Forums,
-Steam Community, liquid.tf) to a user's next.backpack.tf profile page.
-Two insertion points:
-
-- /profiles/<id> and /profiles/<id>/compare: the profile banner's left
-  column — the one holding the username link, join date and (when
-  logged in, viewing someone else's profile) a "Send Trade Offer"
-  button, each its own row. A new row is added the same way ("Send
-  Trade Offer" is wrapped in its own `<div class="mt-2">`), anchored off
-  the username link (`/profiles/<id>/user`, always present) rather than
-  the trade-offer button (only shows up when logged in and viewing
-  someone else). All five links go in this one new row — none of them
-  (not just liquid.tf) are static page content here; the site's own
-  Rep.TF/posts.tf/Forums/Steam Community buttons only exist as the
-  contents of a hover/focus-triggered username tooltip
-  (`trigger="mouseenter focus"` in its markup), so they never render on
-  page load, only after hovering — confirmed by fetching the real
-  on-load markup, which has no trace of them. Their label text/href
-  shape/`content` tooltip text is copied from that real (if
-  hover-only) markup, just re-hosted in an always-visible row instead.
-- /profiles/<id>/user: the "Steam Account Information" card's header
-  actions slot, which is empty by default — liquid.tf only, per the
-  original ask for that specific spot. There's more than one card on
-  that page, so the right one is found by its header title text, not
-  just ".card__header" alone. No confirmed example of what a button in
-  that slot normally looks like.
-
-Neither insertion point is found via the `data-v-xxxxxxxx` Vue
-scoped-style attributes visible throughout the markup — those hashes
-change between deploys and aren't something to build a selector on.
-
-steamid64 is read directly from the URL path (/profiles/<id>/...) —
-unlike classic backpack.tf's /u/<vanity> route, next.backpack.tf always
-uses the numeric id there, confirmed against all three page variants.
-
-next.backpack.tf is a Vue/Nuxt SPA, so content renders asynchronously
-and route changes between the three page variants don't reload the
-page — same re-scan pattern (delayed retries + debounced
-MutationObserver) as oneClickOffer/filterSpecialListings (newUI). Either
-container can also persist across a client-side navigation to a
-*different* user's profile without being torn down, so this always
-refreshes every link's href on an existing row/button rather than only
-adding them once and leaving them there.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/newUI/profileLinks
-*/
+/**
+ * @TF2TradingUtils - profileLinks
+ * Adds external profile links (Rep.TF, posts.tf, backpack.tf Forums,
+ * Steam Community, liquid.tf) to a next.backpack.tf profile page:
+ *
+ * - /profiles/<id> and /compare: a new row under the username link in the
+ *   banner (the site only shows these links in a hover tooltip).
+ * - /profiles/<id>/user: a liquid.tf button in the "Steam Account
+ *   Information" card header, found by its title text.
+ *
+ * steamid64 comes from the URL path. It's a Vue SPA, so it re-scans on
+ * DOM changes and refreshes every href, since rows can survive navigation
+ * to another profile.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/newUI/profileLinks
+ */
 
 const BANNER_ROW_CLASS    = "tf2utils-profilelinks-banner-row";
 const HEADER_BUTTON_CLASS = "tf2utils-liquidtf-header-btn";

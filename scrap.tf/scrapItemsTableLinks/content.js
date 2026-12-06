@@ -1,12 +1,12 @@
-/*
-@TF2TradingUtils
-Description:
-Enhances the Scrap.tf itembanking list table (#itembanking-list) by appending
-quick links for each item to external trading sites.
+/**
+ * @TF2TradingUtils - scrapItemsTableLinks
+ * Enhances the Scrap.tf itembanking list table (#itembanking-list) by appending
+ * quick links for each item to external trading sites.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/scrap.tf/scrapItemsTableLinks
+ */
 
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/scrap.tf/scrapItemsTableLinks
-*/
 import { backpackStatsUrl, stnTradingUrl, merchantTfUrl, gladiatorTfUrl } from "../../utils/itemLinks.js";
 import { resolveCrateAttributes, CRATE_NUMBER_RE } from "../../utils/tf2ItemSchema.js";
 import { applyNameCorrections, parseSteamItemName } from "../../utils/tf2ItemName.js";

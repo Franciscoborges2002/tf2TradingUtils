@@ -67,22 +67,10 @@ export function pickContainer() {
 }
 
 /**
- * The item's real full descriptive name (quality/killstreak-tier/
- * Australium/Festivized/Non-Craftable all baked in, exactly as Steam
- * Market shows it) — read from the page's own "View in Community
- * Market" link href instead of the h1 title. Unlike the h1, that link's
- * market_hash_name is never overridden by a custom name tag: confirmed,
- * a renamed "'Smolder'n Skunk Spray'" (real item: Strange Australium
- * Flame Thrower) still links to
- * ".../market/listings/440/Strange%20Australium%20Flame%20Thrower"
- * here — the one place Australium survives at all once a name tag's
- * involved, since neither the h1 nor the "Original name" notice (see
- * getRenamedOriginalName() below) carry it.
- *
- * Only present for tradable + marketable items — null otherwise
- * (currency, e.g., has no Market listing at all), and explicitly
- * excludes itemLinks' own injected "Market" button, which points to
- * this same URL pattern and would otherwise be matched right back.
+ * The item's full market name (quality, killstreak, Australium, ...),
+ * from the "View in Community Market" link, which a name tag never
+ * changes (unlike the h1). Null for items with no Market listing;
+ * ignores itemLinks' own "Market" button.
  */
 export function getMarketListingName(container) {
   const marketLink = [...container.querySelectorAll(`a[href*="/market/listings/${TF2_APPID}/"]`)]
@@ -96,18 +84,9 @@ export function getMarketListingName(container) {
 }
 
 /**
- * Steam shows a renamed item's custom name-tag text in its own <h1>
- * title, not the item's real name (e.g. an Australium Flame Thrower
- * nicknamed "'Smolder'n Skunk Spray'" shows that as its h1). The "This
- * item has been renamed. Original name: "X"" notice doesn't fully fix
- * this either — it only gives the bare weapon name ("Flame Thrower"),
- * with no quality/killstreak-tier/Australium/Festivized. Detected via
- * that notice's text content, not its CSS module classes, which look
- * auto-generated per Steam build and aren't safe to depend on. Meant
- * only to decide whether an item is identifiable at all when
- * getMarketListingName() above comes back empty — that one's the real
- * fix, recovering the true full name a different way, and should always
- * be tried first regardless of whether this notice is present.
+ * A renamed item's original bare name, from the "This item has been
+ * renamed. Original name: "X"" notice (no quality/killstreak/Australium).
+ * Fallback only: try getMarketListingName() first.
  */
 export function getRenamedOriginalName(container) {
   const match = container.textContent.match(/This item has been renamed\.\s*Original name:\s*"([^"]+)"/);
@@ -137,16 +116,9 @@ export function getOrCreateTitleRow(title) {
 }
 
 /**
- * Finds the item's description block within its info panel (case
- * contents, Unusual effects list, set bonuses, etc.) — the one section
- * made up entirely of lines carrying Steam's own `--white-space:
- * pre-line` inline custom property. Steam's own class names on this
- * page are hashed CSS-module output (e.g. "_3JCkAyd9cnB90tRcDLPp4W",
- * "FYJ4NYxpWeIha0N1-jUcm") that can change on any Steam frontend
- * redeploy, so the block is matched structurally via that property
- * instead — confirmed set individually per description line, not
- * inherited from a shared class. Returns null for items with no
- * description at all (most plain weapons/currency).
+ * Finds the item's description block in its info panel: the lines with
+ * Steam's `--white-space: pre-line` inline property (class names are
+ * hashed, so they can't be used). Null when the item has no description.
  * @param {Element} root - the item's info panel (see pickContainer())
  */
 export function findDescriptionContainer(root) {

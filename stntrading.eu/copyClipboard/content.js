@@ -1,3 +1,12 @@
+/**
+ * @TF2TradingUtils - copyClipboard
+ * Adds a copy icon next to the item name on stntrading.eu that copies
+ * the name to the clipboard.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/stntrading.eu/copyClipboard
+ */
+
 import { loadIconSvg } from "../../utils/icons.js";
 import { TF2_NAME_WORDS } from "../../utils/constants/tf2ItemNames.js";
 

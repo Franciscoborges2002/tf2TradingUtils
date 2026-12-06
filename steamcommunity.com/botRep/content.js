@@ -1,3 +1,12 @@
+/**
+ * @TF2TradingUtils - botRep
+ * Shows whether a Steam profile is a registered trading bot and how
+ * trustworthy it is.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/botRep
+ */
+
 import { BOT_STATUS_COLORS } from "../../utils/constants/colors.js";
 
 /*

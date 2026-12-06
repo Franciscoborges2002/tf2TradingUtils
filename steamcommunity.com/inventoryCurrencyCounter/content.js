@@ -1,40 +1,11 @@
 /**
  * @TF2TradingUtils - inventoryCurrencyCounter
- * On your own Steam inventory page, while viewing the TF2 (440) tab,
- * shows a running count of keys/metal (and a couple of notable items)
- * actually in your inventory — useful since backpack.tf's own
- * inventory cache can lag behind or fail to refresh.
+ * Shows a live keys/metal/Earbuds count for your own TF2 inventory,
+ * matched by market_hash_name.
  *
- * Shows a count right away from steamcommunity.com/inventoryFetchBridge
- * — it already observes the page's own calls to the same inventory
- * endpoint (steamcommunity.com/inventory/<steamid64>/440/2?...) for
- * unusualEffectBackground's grid-cell support, so this first count
- * costs no request of its own. Steam only progressively loads pages as
- * the user scrolls though, so that first count can be partial — the
- * bridge's first response also carries the inventory's real
- * total_inventory_count, so this immediately knows exactly how partial.
- *
- * Never fetches on its own beyond that — every automatic re-render
- * (mutation observer, tab switch, or the bridge observing more of the
- * inventory) only ever re-reads the bridge's data, so an already
- * partial count updates itself for free as the user scrolls, with no
- * request of this script's own. Only clicking ↻ Refresh makes an
- * actual request: sized off total_inventory_count (e.g. 2539) and
- * capped at 2000 (confirmed live: a single request for the exact
- * total, 2539, failed — 2000 didn't), so a large inventory takes a
- * couple of big requests (2000 + 539) instead of looping through it 75
- * at a time. Success replaces the panel with that authoritative count;
- * a failure leaves the bridge-based estimate up with a hint to click
- * Refresh again. Falls back to 75-item pages (Steam's own page size)
- * only if total_inventory_count isn't known yet.
- *
- * Items are matched by their real market_hash_name (no per-item icon
- * hash to hunt down, unlike the earlier icon-hash-matching approach).
- *
- * Also tracks a small list of notable non-currency items (currently
- * just Earbuds), matched by name the same way. Kept local to this
- * file rather than in utils/constants/tf2Economy.js since it's
- * specific to this one script's interest, not shared TF2 economy data.
+ * Counts from inventoryFetchBridge's data (no request of its own), so
+ * it can be partial until the user scrolls. Only ↻ Refresh fetches,
+ * in pages of at most 2000 (Steam rejects larger requests).
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/inventoryCurrencyCounter

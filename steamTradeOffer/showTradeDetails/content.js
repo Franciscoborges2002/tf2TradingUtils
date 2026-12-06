@@ -2,7 +2,8 @@
  * @TF2TradingUtils - showTradeDetails
  * Trade summary showing item images for both sides of a trade offer.
  *
- * Link: https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/showTradeDetails
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/showTradeDetails
  */
 
 import { COLOR_ACCENT, COLOR_DANGER, COLOR_INFO, COLOR_METAL, COLOR_PANEL_BG } from "../../utils/constants/colors.js";

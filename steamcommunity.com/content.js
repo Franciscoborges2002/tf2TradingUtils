@@ -1,7 +1,11 @@
-/* 
-File for routing the scripts for steamcommunity.com based
-on the hostname and pathaname the user is in
-*/
+/**
+ * @TF2TradingUtils - steamcommunity.com router
+ * Loads the steamcommunity.com scripts (inventory, profiles, trade
+ * offers list) for the page the user is on.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com
+ */
 
 // Var to be able to present the scripts loaded in popup
 const EXT_SCRIPT_INFO = {
@@ -274,16 +278,9 @@ function loadUnusualEffectBackground() {
 }
 
 /**
- * Runs `fn` immediately, then again on a short interval for a bounded
- * window. The very first item Steam shows on inventory page load can
- * finish rendering into #iteminfo0/#iteminfo1 (and, for TF2-gated
- * scripts, the TF2 grid container getting its own final id) slightly
- * after this router's dynamic import resolves — a MutationObserver set
- * up right after that render already happened never fires for it,
- * since nothing changes there again until the user clicks a different
- * item, so relying on the observer alone silently misses the first
- * item specifically. Safe to call repeatedly: every function passed
- * here already guards its own "already processed" state internally.
+ * Runs `fn` now, then a few more times on an interval — the first item
+ * can finish rendering before the MutationObserver is set up, so the
+ * observer alone would miss it. Every `fn` guards against repeats.
  */
 function runWithRetries(fn, { retries = 10, intervalMs = 300 } = {}) {
   fn();

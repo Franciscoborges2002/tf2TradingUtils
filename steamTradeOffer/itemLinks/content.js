@@ -1,47 +1,20 @@
-/*
-@TF2TradingUtils
-Description:
-Adds bp.tf stats, bp.tf History, stntrading.eu, mannco.store and
-marketplace.tf links to the item action menu (the "..." button per
-item) on the Steam trade offer page (classic UI, /tradeoffer/*).
-Wiki and View-in-inventory/View-in-Community-Market are already there
-natively, so those aren't duplicated.
-
-That menu is a single DOM element Steam reuses for whichever item's
-action menu was last opened (its links just get their href swapped
-each time) rather than a fresh one per item — so this watches those
-hrefs for changes instead of trying to catch a new element being
-created.
-
-It also conveniently already carries everything needed: the asset id,
-from "View in inventory"'s "...#440_2_<assetId>" fragment, and the
-item's real market_hash_name, from "View in Community Market"'s own
-URL — no need to ask pageContext/content.js for anything here (unlike
-the rest of this page, this one native menu already exposes it all).
-
-"View in inventory" — not "View in Community Market" — is what
-identifies which item's menu is currently open: currency items
-(Scrap/Reclaimed/Refined Metal) aren't listed on Steam Market at all,
-so that link doesn't exist for them, and keying off it exclusively
-meant metal just silently showed whichever marketable item's menu had
-been open last. For those, the name instead comes from the Wiki
-link's "itemredirect.php?id=<defindex>" — reverse-looked-up against
-the bundled schema via getItemNameByDefindex().
-
-Steam's own "View in Community Market" link's href is never %-encoded
-(spaces are literal, not %20 — same story as the "View in Community
-Market" href stntrading.eu's own itemLinks script has to guard against
-elsewhere). That's harmless for most names, but for a crate's "Series
-#N"/"#N" suffix, the raw "#" gets read by the browser as the start of
-a URL fragment, silently truncating the link and sending the user
-somewhere else entirely. Rather than trying to fix Steam's own broken
-link, this adds a second, correctly-encoded Market link — but only for
-names that actually contain "#", so it doesn't duplicate the native
-one for every other item.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/itemLinks
-*/
+/**
+ * @TF2TradingUtils - itemLinks
+ * Adds bp.tf stats/History, stntrading.eu, mannco.store and
+ * marketplace.tf links to the item "..." action menu on the Steam trade
+ * offer page.
+ *
+ * Steam reuses one menu element and swaps its hrefs, so this watches the
+ * hrefs. The open item comes from "View in inventory" (#440_2_<assetId>);
+ * its name from the "View in Community Market" URL, or for metal (not on
+ * the Market) from the Wiki link's defindex.
+ *
+ * Steam's Market href isn't %-encoded, so a crate's "#N" breaks it — names
+ * with "#" get an extra, correctly-encoded Market link.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/itemLinks
+ */
 
 import { SITE_BRAND_COLORS } from "../../utils/constants/colors.js";
 import { TF2_APPID, TF2_CONTEXTID } from "../../utils/constants/tf2Economy.js";

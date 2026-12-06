@@ -1,21 +1,13 @@
-/*
-@TF2TradingUtils
-Description:
-Adds a liquid.tf store button next to the existing posts.tf/Rep.TF/
-Forums buttons on a user's classic backpack.tf profile page —
-/profiles/<id>, /u/<vanity> and /friends/<id> all render the same
-".profile .information .buttons" block, confirmed identical markup on
-all three.
-
-The steamid64 isn't pulled from the URL itself, since /u/<vanity> pages
-don't carry the numeric id there — instead it's read straight out of
-one of the buttons already in that block (posts.tf's and Rep.TF's own
-hrefs both end in the plain numeric steamid64), which all three page
-variants already resolve correctly for us.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/profileLinks
-*/
+/**
+ * @TF2TradingUtils - profileLinks
+ * Adds a liquid.tf store button next to the posts.tf/Rep.TF/Forums
+ * buttons on a classic backpack.tf profile (/profiles, /u, /friends).
+ * The steamid64 is read from the posts.tf/Rep.TF button hrefs, since
+ * /u/<vanity> URLs don't have it.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/profileLinks
+ */
 
 const STEAMID64_RE = /\d{17}/;
 const BUTTON_CLASS = "tf2utils-liquidtf-btn";

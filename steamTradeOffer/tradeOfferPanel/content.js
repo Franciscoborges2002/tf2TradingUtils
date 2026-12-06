@@ -1,18 +1,13 @@
 /**
  * @TF2TradingUtils - tradeOfferPanel
- * Panel of trade offer utilities, injected directly above the trade
- * summary panel (showTradeDetails). Two sections:
- * - Currency (top): quickly add keys and metal to the trade, from
- *   either your own or the trade partner's inventory. Two modes:
- *   detailed (per-denomination inputs) and compact (e.g. "5 keys 5.44 ref").
- * - Add Item (bottom): type any item name, pick the exact matching
- *   variant from a live autocomplete dropdown, then a quantity — for
- *   bulk-adding duplicates. Also has an "＋ Add Visible Page" button
- *   that adds every item currently rendered in the inventory grid.
- * Both sections share the same yours/theirs side and the same "🗑
- * clear this side of the trade" action.
+ * Trade offer utilities panel, above the trade summary:
+ * - Currency: add keys/metal from either side, detailed or compact
+ *   ("5 keys 5.44 ref") input.
+ * - Add Item: search an item and add a quantity, or "＋ Add Visible Page".
+ * Both share the yours/theirs side and the "🗑 clear side" action.
  *
- * Link: https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/tradeOfferPanel
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/tradeOfferPanel
  */
 
 import { COLOR_ACCENT, COLOR_DANGER, COLOR_METAL, COLOR_PANEL_BG } from "../../utils/constants/colors.js";
@@ -170,21 +165,9 @@ function dispatchAddItem(name, count) {
   window.dispatchEvent(new CustomEvent(addEvent, { detail: { name, count } }));
 }
 
-// "Add Visible Page" — every inventory tile currently rendered on
-// screen (whatever page/scroll position Steam's own inventory grid is
-// on), not the whole inventory. Reads assetids straight off the tile
-// element ids (same "item<appid>_<contextid>_<assetid>" format
-// pageContext's own buildMap()/readSlot() use) directly in this
-// isolated-world content script — no pageContext round-trip needed for
-// that part, only for the actual trade-state write below.
-//
-// NOT verified against a live trade offer page — Steam's exact
-// pagination markup wasn't available to check. Rather than guess a
-// specific pagination class name, this uses `offsetParent === null` as
-// a generic "not actually rendered right now" test, which should hold
-// regardless of exactly how Steam hides the other pages (as long as
-// it's done via CSS display, which is the common way). If it turns out
-// to grab the wrong set of tiles, this is the first place to look.
+// "Add Visible Page": assetids of the inventory tiles shown right now,
+// from their "item<appid>_<contextid>_<assetid>" ids. Hidden pages are
+// skipped via `offsetParent === null`.
 function getVisibleInventoryAssetIds() {
   const prefix = `item${TF2_APPID}_${TF2_CONTEXTID}_`;
   const tiles  = document.querySelectorAll(`[id^="${prefix}"]`);
@@ -632,16 +615,8 @@ function hideDropdown(dropdown) {
 // ─────────────────────────────────────────────────────────────
 // Parse compact input string → { keys, ref, rec, scrap, weapons }
 // Supports: "5 keys 5.44 ref", "3 keys", "2.33 ref", "5.44", "2 weapons"
-// (any combination, keys/metal/weapons in that order).
-//
-// One anchored pattern, not three independent .match() calls — those
-// weren't excluding text the other two already claimed, so the metal
-// group (having no required "ref"/"metal" word of its own) would
-// happily steal the keys/weapons digits instead: "5 keys" alone used
-// to also silently add 5 ref, and "3 keys 5.44 ref" used "3" as the
-// ref amount, dropping the real "5.44" entirely. Anchoring the whole
-// string against one pattern makes the three groups mutually
-// exclusive by construction.
+// (any combination, keys/metal/weapons in that order). One anchored
+// pattern so the bare metal number can't steal the keys/weapons digits.
 // ─────────────────────────────────────────────────────────────
 function parseCompactInput(str) {
   const match = str.trim().match(

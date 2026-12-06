@@ -1,16 +1,7 @@
 /**
- * Base weapon names that actually have a Killstreak Kit / Kit Fabricator
- * in the game — i.e. the weapons a killstreak-tier filter/selector
- * actually makes sense for. Not every TF2 item can be killstreak-ified
- * (cosmetics, keys, metal, etc. can't), so anything not in this list
- * should never get killstreak UI.
- *
- * Sourced from kits.tf's own kit pricelist (https://kits.tf/pricelist) —
- * every weapon that has a tradeable "<Tier> Killstreak <Weapon> Kit"
- * listing there. Names are the bare weapon name (no "Killstreak "/
- * "Specialized Killstreak "/"Professional Killstreak " prefix, no
- * quality, no "Kit"/"Kit Fabricator" suffix) — match against a name
- * that's already had those stripped.
+ * Bare weapon names that have a Killstreak Kit (from
+ * https://kits.tf/pricelist) — only these get killstreak UI. Match
+ * against a name without quality or killstreak words.
  *
  * Only usable from files loaded as ES modules (anything dynamically
  * imported via a router's content.js) — see utils/constants/README.md.

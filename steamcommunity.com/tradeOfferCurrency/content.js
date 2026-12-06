@@ -1,38 +1,14 @@
 /**
  * @TF2TradingUtils - tradeOfferCurrency
- * On the trade offers inbox (/tradeoffers/), sent (/tradeoffers/sent/) and
- * trade history (/tradehistory/) pages, shows a small two-column box —
- * one column per side of the trade, each with its own currency total
- * (e.g. "1 key, 3.78 ref"), so it's clear at a glance which side you're
- * giving vs. receiving instead of one ambiguous combined number. A side
- * with no currency shows its item count (e.g. "1 item") instead.
+ * On the trade offers inbox/sent and trade history pages, shows each
+ * side's currency total (or item count) in a two-column box.
  *
- * Two different DOM shapes to handle, matching groupTradeItems' own
- * split for the same reason:
- *  - /tradeoffers/(sent/): box inserted right after .tradeoffer_header.
- *    Items carry no name/description text at all — just
- *    `data-economy-item="classinfo/440/<classid>/<instanceid>"` and an
- *    icon — so currency is matched by that classid (icon hash as a
- *    fallback) against TF2_CURRENCY. classid is a Steam *economy* id,
- *    distinct from TF2's own schema defindex, confirmed per-entry
- *    against real classinfo data (see tf2Economy.js's own doc comment).
- *    Each column is labeled with that side's own .tradeoffer_items_header
- *    text (e.g. "Hat Crafter offered" / "For your") rather than a
- *    hardcoded "You"/"Them", since primary/secondary isn't necessarily
- *    in the same order on /sent/ as it is on the inbox.
- *  - /tradehistory/: box inserted right after .tradehistory_event_description.
- *    Items *do* carry a name (.history_item_name), so currency is
- *    matched by name via TF2_CURRENCY_BY_NAME instead — simpler, no
- *    classid needed. Each side's own "+"/"–" (.tradehistory_items_plusminus)
- *    is unambiguous here, so those columns are labeled "Received"/"Given"
- *    directly.
+ *  - Offers: items have no name, so currency is matched by classid
+ *    (icon hash as fallback); columns use each side's own header text.
+ *  - History: matched by item name; columns are "Received"/"Given".
  *
- * Quantity, on both shapes, is read from groupTradeItems' own "×N" badge
- * when present (that script also runs on these pages and collapses
- * duplicate items down to one element + badge) but falls back to
- * counting raw duplicate elements as 1 each otherwise — correct either
- * way regardless of whether that script has already run, since dynamic-
- * import execution order between the two isn't guaranteed.
+ * Quantity comes from groupTradeItems' "×N" badge when it already ran,
+ * otherwise each element counts as 1.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/tradeOfferCurrency

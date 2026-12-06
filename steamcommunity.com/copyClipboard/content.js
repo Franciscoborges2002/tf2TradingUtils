@@ -1,16 +1,11 @@
-/*
-@TF2TradingUtils
-Description:
-Adds a small copy icon right beside the item name on a steamcommunity.com
-inventory item panel (right after the image/separator, in the title's
-own row) — clicking it copies the item's real name to the clipboard.
-Split out of steamcommunity.com/itemLinks so the two features can be
-toggled/maintained independently, same as stntrading.eu's own
-copyClipboard script.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/copyClipboard
-*/
+/**
+ * @TF2TradingUtils - copyClipboard
+ * Adds a copy icon beside the item name in the inventory item panel that
+ * copies the item's real name to the clipboard.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/copyClipboard
+ */
 
 import { COLOR_PANEL_BG } from "../../utils/constants/colors.js";
 import { isTf2InventoryActive, pickContainer, getMarketListingName, getOrCreateTitleRow } from "../../utils/steamInventory.js";

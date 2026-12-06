@@ -1,6 +1,7 @@
 /**
- * @TF2TradingUtils - steamTradeOffer/pageContext/content.js
- * Runs in the PAGE'S JS context (world: "MAIN").
+ * @TF2TradingUtils - pageContext
+ * MAIN-world script: reads and changes Steam's own trade state for the
+ * isolated scripts, through CustomEvent bridges.
  *
  * Each item in ctx.inventory.rgInventory already contains all needed fields:
  *   item.id              → assetid  (map key: "item440_2_{id}")
@@ -12,11 +13,11 @@
  *
  * No rgDescriptions lookup needed.
  *
- * This file runs as a classic (non-module) content script — it's
- * declared directly in manifest.json without "type": "module", so it
- * can't use a static `import`. TF2_APPID/TF2_CONTEXTID below are a
- * manually-synced local copy of utils/constants/tf2Economy.js; keep
- * them in sync if that file ever changes.
+ * Classic script (can't import): its constants are local copies of
+ * utils/constants — keep them in sync.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/pageContext
  */
 
 const TF2_APPID     = 440;
@@ -53,19 +54,12 @@ let g_partnerMapBuilt = false;
 
 // ─────────────────────────────────────────────────────────────
 // One-Click Offer (backpack.tf)
-// If this page was opened via the backpack.tf "One-Click Offer"
-// button, the URL carries our own "tf2u_price" param, plus either
-// Steam's native "for_item" (sell listing — buying their item) or
-// our own "tf2u_item_name" (buy order — selling one of ours). Only
-// exact-denomination currency matching (no change-making) — if
-// either side is short, this alerts and sends nothing. Sends by
-// POSTing directly to the same endpoint Steam's own "Make Offer"
-// button uses, bypassing the trade UI entirely — no confirmation
-// step here, Steam's mobile confirmation still applies before the
-// trade actually goes through.
+// Opened from a backpack.tf one-click button: the URL has "tf2u_price"
+// plus "for_item" (buying their item) or "tf2u_item_name" (selling
+// ours). Exact currency only (no change); if a side is short, alerts
+// and sends nothing. POSTs straight to Steam's "Make Offer" endpoint.
 // ─────────────────────────────────────────────────────────────
-// Manually-synced local copy of utils/tf2Currency.js's TF2_CURRENCY
-// names — see the file header for why this can't just import it.
+// Local copy of utils/tf2Currency.js's TF2_CURRENCY names (classic script).
 const CURRENCY_SHORT_TO_NAME = {
   keys:  "Mann Co. Supply Crate Key",
   ref:   "Refined Metal",
@@ -426,14 +420,8 @@ function respondWithAvailable(e, itemMap, tradeAssets) {
 
 // ─────────────────────────────────────────────────────────────
 // tf2utils_add_assets
-// Adds a specific, already-known list of assetids straight to one
-// side's trade — used by addItemPanel's "add everything currently
-// visible" button, which reads the visible inventory tile ids directly
-// off the DOM itself (an isolated-world content script can do that
-// fine; only writing to Steam's own trade state needs this MAIN-world
-// bridge). Skips any assetid already in the trade. Doesn't cross-check
-// against g_myItemMap/g_partnerItemMap — the caller already read these
-// ids from real rendered tiles, so they're known-good.
+// Adds the given assetids to one side's trade (the "Add Visible Page"
+// button), skipping any already in it.
 // Payload: { eventId, side: "me" | "them", assetids: string[] }
 // Response: { addedCount }
 // ─────────────────────────────────────────────────────────────
@@ -537,14 +525,8 @@ window.addEventListener("tf2utils_clear_side", (e) => {
 
 // ─────────────────────────────────────────────────────────────
 // tf2utils_search_items
-// Live search for the addItemPanel's autocomplete — matches any item
-// name (not just currency), grouped by exact display name (market_hash_name
-// already bakes quality/killstreak/Non-Craftable/etc. into that string,
-// so two genuinely different variants naturally end up as separate
-// groups here; two items that share every one of those and only differ
-// in something market_hash_name doesn't carry, e.g. paint or an
-// Unusual's specific spell, can't be told apart this way — same
-// resolution Steam's own inventory stacking has).
+// Item search for the Add Item autocomplete, grouped by
+// market_hash_name (so paint/spells aren't told apart).
 // Payload: { eventId, side: "me" | "them", query }
 // Response: [{ name, name_color, icon_url, count }], best matches first,
 // capped to a manageable dropdown size.

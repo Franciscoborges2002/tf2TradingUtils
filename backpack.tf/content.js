@@ -1,7 +1,11 @@
-/* 
-File for routing the scripts for backpack.tf based
-on the hostname and pathaname the user is in
-*/
+/**
+ * @TF2TradingUtils - backpack.tf router
+ * Loads the backpack.tf scripts (old UI and next.backpack.tf) for the
+ * page the user is on.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf
+ */
 
 // Var to be able to present the scripts loaded in popup
 const EXT_SCRIPT_INFO = {

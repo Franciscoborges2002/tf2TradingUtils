@@ -1,24 +1,12 @@
 /**
  * @TF2TradingUtils - itemDescriptionToggle
- * Adds a "Hide description"/"Show description" button to the item info
- * panel (#iteminfo0/#iteminfo1) on steamcommunity.com's inventory page,
- * right above the item's description text (case contents, Unusual
- * effects list, set bonuses, etc.) — some of that text runs very long
- * (a themed case can list 30+ lines) and pushes the panel's own action
- * buttons (Sell, View in Community Market) far down the page.
+ * Adds a "Hide/Show description" button above the item info panel's
+ * description, which can be long enough (e.g. case contents) to push
+ * the Sell/Market buttons far down. Starts shown or hidden per the
+ * "showItemDescriptionsByDefault" setting.
  *
- * Whether it starts shown or hidden is read from the popup's Settings
- * view (chrome.storage.local, "showItemDescriptionsByDefault" — shown
- * unless the user's explicitly turned that off), same storage this
- * extension's other per-user settings (key/Earbuds price) already use.
- *
- * Steam's own class names on this page are hashed CSS-module output
- * (e.g. "_3JCkAyd9cnB90tRcDLPp4W", "FYJ4NYxpWeIha0N1-jUcm") that can
- * change on any Steam frontend redeploy, so the description block isn't
- * found by matching one of those directly — see
- * utils/steamInventory.js's findDescriptionContainer() for how it's
- * matched structurally instead (also used by itemLinks to read the
- * "★ Unusual Effect: X" line out of this same block).
+ * The block is found structurally by findDescriptionContainer() in
+ * utils/steamInventory.js, since Steam's class names are hashed.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/itemDescriptionToggle

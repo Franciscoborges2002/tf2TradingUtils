@@ -1,7 +1,10 @@
-/* 
-File for routing the scripts for scrap.tf based
-on the hostname and pathaname the user is in
-*/
+/**
+ * @TF2TradingUtils - scrap.tf router
+ * Loads the scrap.tf scripts for the page the user is on.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/scrap.tf
+ */
 
 // Var to be able to present the scripts loaded in popup
 const EXT_SCRIPT_INFO = {

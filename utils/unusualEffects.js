@@ -1,20 +1,7 @@
 /**
- * Bundled Unusual effect id/name data, in the { id: { name, id } } shape
- * findUnusualEffect() (stntrading.eu/itemLinks) and getUnusualEffectId()
- * (scrap.tf/itemLinks) expect — built once from utils/UnusualIds.js's
- * `UnusualIds` (name -> id) export, the extension's one real bundled
- * Unusual effect dataset (sourced from
- * https://github.com/Franciscoborges2002/tf2-unusual-ids, also used by
- * steamcommunity.com/unusualEffectBackground).
- *
- * This used to fetch utils/backpackUnusualsIds.json instead — that file
- * was never actually added to the repo, so every caller silently failed
- * (a 404'd fetch) until this pointed at UnusualIds.js instead.
- *
- * Kept as its own small async-shaped wrapper (getEffectsData() still
- * returns a Promise, even though the underlying transform is now
- * synchronous) so callers already written against it don't need to
- * change.
+ * Unusual effect lookups built from utils/UnusualIds.js, in the
+ * { id: { name, id } } shape findUnusualEffect() and getUnusualEffectId()
+ * use. getEffectsData() stays async so existing callers don't change.
  *
  * Only usable from files loaded as ES modules (anything dynamically
  * imported via a router's content.js) — see utils/constants/README.md.

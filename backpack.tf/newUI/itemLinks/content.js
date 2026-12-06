@@ -1,21 +1,12 @@
-/*
-@TF2TradingUtils
-Description:
-Adds a bp.tf stats link (next.backpack.tf's own tooltip has no Stats
-link at all, unlike Classifieds), plus mannco.store and stntrading.eu
-links, to the item hover tooltip on next.backpack.tf, mirroring
-backpack.tf/oldUI/itemLinks for the newUI. next.backpack.tf already
-fills that tooltip with its own Classifieds/Inventory/Aggs/Item DB/
-Item/History/Wiki links — none of those are duplicated here.
-
-Mann Co. Supply Crate Keys also get links to scrap.tf/keys,
-quicksell.store/keys and cobra.tf/keys — none of the three have a
-per-item page, but their keys market pages are worth linking to
-directly.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/newUI/itemLinks
-*/
+/**
+ * @TF2TradingUtils - itemLinks
+ * Adds bp.tf stats, mannco.store and stntrading.eu links to the item
+ * hover tooltip on next.backpack.tf (it has no Stats link of its own).
+ * Keys also get scrap.tf, quicksell.store and cobra.tf keys page links.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/newUI/itemLinks
+ */
 
 import { SITE_BRAND_COLORS } from "../../../utils/constants/colors.js";
 import { TF2_QUALITY, TF2_QUALITY_NAMES_BY_ID } from "../../../utils/constants/tf2Economy.js";

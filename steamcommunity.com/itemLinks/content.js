@@ -1,4 +1,14 @@
-// itemLinks.js
+/**
+ * @TF2TradingUtils - itemLinks
+ * Adds Steam Market, mannco.store, skinport.com, stntrading.eu, bp.tf
+ * stats/history, loadout.tf, marketplace.tf and crate.tf links to the
+ * inventory item panel, plus a "List on backpack.tf" button on your own
+ * tradable items.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/itemLinks
+ */
+
 import { COLOR_PANEL_BG, COLOR_DANGER, SITE_BRAND_COLORS } from "../../utils/constants/colors.js";
 import { TF2_APPID, TF2_CONTEXTID, TF2_QUALITY, TF2_QUALITY_NAMES } from "../../utils/constants/tf2Economy.js";
 import {
@@ -72,23 +82,10 @@ function isTradable(tags) {
 }
 
 /**
- * The item's asset id — needed for the backpack.tf/next.backpack.tf
- * History links and the "List on backpack.tf" button, none of which are
- * name-based like everything else here.
- *
- * Primary source: the left-hand inventory grid's own tile for this
- * item, whose id is the classic Steam shape "<appid>_<contextid>_<assetId>"
- * (e.g. "440_2_17378907398", confirmed against a real tile) — Steam
- * marks whichever tile is currently shown in this info panel with its
- * own "activeInfo" class, so that's how the right one's found among
- * every other item in the inventory.
- *
- * Falls back to the "Inspect in Game" link's steam://...+tf_econ_item_preview
- * %20S<steamid>A<assetId>D<d> URI, in case the grid tile isn't found for
- * some reason — but that link is the weaker signal of the two: several
- * confirmed items (Keys, Vintage Tribalman's Shiv) don't have one at
- * all, which used to mean no asset id — and so no History/List
- * button — for them.
+ * The item's asset id, for the bp.tf History links and "List on
+ * backpack.tf" button. Read from the grid tile marked "activeInfo"
+ * ("440_2_<assetId>"), falling back to the "Inspect in Game" link
+ * (which some items, like Keys, don't have).
  */
 function getAssetId(container) {
   const activeTile = document.querySelector(`.item.app${TF2_APPID}.context${TF2_CONTEXTID}.activeInfo`);
@@ -152,22 +149,8 @@ export function addItemLinks() {
     container.querySelectorAll(".custom-market-links, .custom-sell-btn, .custom-error-msg").forEach((n) => n.remove());
   }
 
-  // Prevent duplicate for the same item. Two different reasons the
-  // marker alone isn't enough:
-  // - the item info panel is rendered by Steam's own framework and
-  //   re-renders its content at least once (e.g. once price data
-  //   streams in), wiping out anything we injected while leaving the
-  //   container node (and its dataset) intact — so this also confirms
-  //   our own content is actually still there before trusting it.
-  // - buildLinks() below is async, so there's a window between
-  //   committing to build (injectedFor set) and the links row actually
-  //   existing in the DOM — a retry (runWithRetries) or MutationObserver
-  //   firing again for the same item during that window would otherwise
-  //   see injectedFor match but find no rendered content yet, slip past,
-  //   and start a second, independent build. buildingFor closes that
-  //   window: it's set the instant a build starts and cleared once it
-  //   settles, so an in-flight build is recognized too, not just a
-  //   finished one.
+  // Skip if this item is already done (and Steam's re-render didn't wipe
+  // our content) or a build for it is still in flight (buildingFor).
   if (
     container.dataset.injectedFor === itemName &&
     (container.dataset.buildingFor === itemName || container.querySelector(".custom-market-links, .custom-error-msg"))
@@ -186,23 +169,9 @@ export function addItemLinks() {
   // of whether copyClipboard has wrapped it yet or this runs first.
   const titleRow = getOrCreateTitleRow(title);
 
-  // Given its own standalone CTA button (not just another row entry
-  // like everything else here) — this is the one action a user's
-  // actually likely to take right from their own inventory, unlike the
-  // rest of these links, which are just reference/price-check lookups.
-  // Skipped for Non-Tradable items (gifted/trade-locked, etc.) — they
-  // can't be listed for sale at all — and for someone else's inventory,
-  // where there's nothing of yours to list. Only needs the asset id, not
-  // the item's name/attributes, so it still works even when those
-  // couldn't be identified below.
-  //
-  // Removed before (re-)creating rather than just appended — the dedup
-  // guard above only checks for .custom-market-links/.custom-error-msg,
-  // so if Steam's own re-render ever turns out to be partial (wiping
-  // those two but leaving the sell button alone for the same item,
-  // unlike the "wipes out everything" case the guard's own comment
-  // describes), this still stays a single button instead of stacking a
-  // second one on top of a surviving original.
+  // "List on backpack.tf" button: only on your own tradable items, and
+  // only needs the asset id. Removed first so a partial re-render can't
+  // leave two.
   container.querySelector(".custom-sell-btn")?.remove();
   const sellUrl = assetId && isTradable(tags) && isOwnInventory() ? backpackSellUrl(assetId) : null;
   const anchorEl = sellUrl ? makeSellButton(sellUrl) : titleRow;

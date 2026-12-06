@@ -1,22 +1,13 @@
-/*
-@TF2TradingUtils
-Description:
-Adds mannco.store and stntrading.eu links to the item hover popover on
-backpack.tf's classic UI, reusing utils/itemLinks.js the same way
-scrap.tf and stntrading.eu's own itemLinks scripts do. Classic
-backpack.tf already fills that popover with its own Bp Stats/
-Classifieds/Search/Wiki links plus Steam Market and marketplace.tf
-(#popover-price-links / #popover-search-links / #popover-additional-links)
-— those two are skipped here since they're already covered.
-
-Mann Co. Supply Crate Keys also get links to scrap.tf/keys,
-quicksell.store/keys and cobra.tf/keys — none of the three have a
-per-item page, but their keys market pages are worth linking to
-directly.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/itemLinks
-*/
+/**
+ * @TF2TradingUtils - itemLinks
+ * Adds mannco.store and stntrading.eu links to the item hover popover on
+ * backpack.tf's classic UI (it already has Steam Market and
+ * marketplace.tf). Keys also get scrap.tf, quicksell.store and cobra.tf
+ * keys page links.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/itemLinks
+ */
 
 import { SITE_BRAND_COLORS } from "../../../utils/constants/colors.js";
 import { TF2_QUALITY, TF2_QUALITY_NAMES_BY_ID } from "../../../utils/constants/tf2Economy.js";
@@ -78,16 +69,9 @@ function collectPopovers(root) {
 }
 
 /**
- * Watches for backpack.tf's item hover popovers and injects the extra
- * links row into each one.
- *
- * Their sequential-looking ids (popover981475, popover981476, ...) mean
- * they're generated for every item up front, not lazily on first
- * hover — the whole batch already exists in the DOM (display:none)
- * by the time this script's dynamic import resolves, which is why
- * only watching for *new* nodes never found anything to process. So
- * this scans what's already there first, then keeps observing for any
- * added later (pagination, infinite scroll, etc.).
+ * Adds the links row to every item hover popover: scans the ones
+ * already in the page (they're created up front, hidden), then
+ * watches for new ones.
  */
 export function addItemLinks() {
   collectPopovers(document).forEach(processPopover);
