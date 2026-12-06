@@ -1,9 +1,7 @@
-/*
- * @TF2TradingUtils
- * filterSpecialListings — backpack.tf (oldUI)
- *
- * Hides sell / buy listings that have spells or strange parts attached.
- * Adds a toggle button near each listings header so the user can reveal them.
+/**
+ * @TF2TradingUtils - filterSpecialListings
+ * backpack.tf old UI — hides sell/buy listings with spells or strange
+ * parts attached, with a toggle near each listings header to reveal them.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/filterSpecialListings

@@ -1,25 +1,12 @@
 /**
  * @TF2TradingUtils - acceptTradeOffers
- * On the trade offers inbox (steamcommunity.com/profiles/<id>/tradeoffers/
- * or /id/<vanity>/tradeoffers/), adds an "Accept Offer" action next to
- * each incoming offer's "Respond to Offer | Decline Trade" links, so
- * you don't have to open the full trade offer page just to accept.
+ * On the trade offers inbox, adds an "Accept Offer" action next to each
+ * incoming offer's "Respond to Offer | Decline Trade" links (when Steam
+ * shows no Accept of its own).
  *
- * Only added when there isn't already a native "Accept"-labeled action
- * in that offer's footer, and only for offers that actually show both
- * "Respond to Offer" and "Decline Trade" (i.e. incoming offers waiting
- * on us — outgoing offers show different actions and can't be accepted
- * by us anyway).
- *
- * Accepts by POSTing directly to the same endpoint Steam's own trade
- * offer page uses (steamcommunity.com/tradeoffer/<id>/accept) — no
- * confirmation step here, same as the backpack.tf one-click offers;
- * Steam's own mobile/email confirmation still gates the trade actually
- * completing.
- *
- * NOTE: assumes offers are all present on page load (no pagination/
- * infinite-scroll handling) — matches the rest of this listing page's
- * classic (non-SPA) structure, but flag it if that turns out wrong.
+ * POSTs to Steam's own /tradeoffer/<id>/accept endpoint; Steam's
+ * mobile/email confirmation still applies. Assumes every offer is
+ * present on page load.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/acceptTradeOffers

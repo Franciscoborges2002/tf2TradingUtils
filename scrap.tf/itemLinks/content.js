@@ -1,18 +1,12 @@
-/* 
-@TF2TradingUtils
-Description:
-Utility module that generates Backpack.tf Stats, Classifieds, and Wiki links 
-based on hovered item attributes. Supports:
-- Quality detection (Unique, Vintage, Strange)
-- Killstreak prefixes (KS / S. KS / P. KS)
-- Craftability detection
-- Australium identification
-- Strange Part safety (does not strip "Strange Part:" names)
-This script is injected via the extension router and powers the dynamic tooltip links.
-
-Link:
-https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/scrap.tf/scrapHoverItemLinks
-*/
+/**
+ * @TF2TradingUtils - itemLinks
+ * Adds backpack.tf Stats, Classifieds and Wiki links to scrap.tf's item
+ * hover tooltip, built from the item's quality, killstreak, craftability
+ * and Australium.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/scrap.tf/itemLinks
+ */
 
 import { COLOR_PANEL_BG, SITE_BRAND_COLORS } from "../../utils/constants/colors.js";
 import { TF2_KS_SHEEN_IDS, TF2_KS_KILLSTREAKER_IDS, TF2_QUALITY, TF2_QUALITY_NAMES_BY_ID } from "../../utils/constants/tf2Economy.js";

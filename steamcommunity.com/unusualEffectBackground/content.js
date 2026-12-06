@@ -1,31 +1,12 @@
 /**
  * @TF2TradingUtils - unusualEffectBackground
- * For an Unusual item shown in the item info panel (#iteminfo0/#iteminfo1)
- * on steamcommunity.com's inventory page, sets that panel's item-icon
- * background to a preview image of the item's own Unusual effect — so
- * the hat/weapon renders over its actual particle effect instead of a
- * plain background.
+ * Sets an Unusual's icon background to its particle effect, in the
+ * inventory item info panel and on the grid tiles.
  *
- * Effect preview images come from itempedia.tf:
- * https://itempedia.tf/assets/particles/<effect_id>_94x94.png — NOT
- * backpack.tf, whose own CDN (same image, same naming shape) sends
- * `Cross-Origin-Resource-Policy: same-origin`, which makes the browser
- * itself refuse to load it as a background from a steamcommunity.com
- * page (confirmed: net::ERR_BLOCKED_BY_RESPONSE.NotSameOrigin). itempedia.tf
- * sends no such header. Only 94x94 exists on either host — every other
- * size tried (188x188, 380x380, 360x360, bare) 404s.
- *
- * itempedia.tf's own site says its images are "sourced from
- * Backpack.tf" — likely a re-host of the same files on a domain that
- * doesn't set the blocking header, not an independently-produced set.
- *
- * The effect NAME (not id) is what's actually shown on the page — the
- * item's own title never includes it (e.g. "Unusual Jolly Jingler"),
- * but the description block has a "★ Unusual Effect: <name>" line
- * (confirmed against a real panel). That name is looked up against
- * utils/UnusualIds.js's name -> id map (the same bundled data
- * stntrading.eu/itemLinks already uses) to get the id backpack.tf's URL
- * needs.
+ * The effect name comes from the "★ Unusual Effect: <name>" line and is
+ * mapped to its id via utils/UnusualIds.js. Images come from
+ * itempedia.tf (only 94x94 exists): backpack.tf's CDN blocks
+ * cross-origin loads.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/unusualEffectBackground
@@ -38,29 +19,10 @@ import { TF2_QUALITY } from "../../utils/constants/tf2Economy.js";
 import { isAlwaysUnusualItem } from "../../utils/tf2ItemName.js";
 
 // ─────────────────────────────────────────────────────────────
-// Grid-cell (inventory tile) backgrounds. Tiles carry no effect-name
-// text anywhere in their own markup (unlike the detail panel's "★
-// Unusual Effect: X" line) — only an image, an id
-// ("440_2_<assetid>"), and a border/background color. Unusual quality's
-// border color is Valve's own well-known constant, #8650AC / rgb(134,
-// 80, 172) — used to find candidate tiles without needing any extra data.
-//
-// The effect name for a given tile comes from steamcommunity.com/
-// inventoryFetchBridge (world: "MAIN") — it observes the page's own
-// same-origin inventory JSON requests
-// (https://steamcommunity.com/inventory/<steamid64>/440/2?...), the
-// ones the page's own UI already makes to render itself (confirmed
-// live), and caches the assetid -> description mapping from every
-// response seen. No separate fetch happens here — this just asks that
-// bridge for whatever it's observed so far, fresh on every scan (the
-// page paginates as you scroll, so the bridge's map only grows over
-// time; re-asking each scan picks up newly-loaded items instead of
-// freezing on a single snapshot). Confirmed response shape: each
-// `descriptions[]` entry (matched to an `assets[]` entry by
-// classid+instanceid) has a `descriptions` array whose first line for
-// an Unusual is "★ Unusual Effect: <name>", plus a `tags[]` Quality
-// entry and `name_color` both confirming "8650AC" for Unusual — same
-// color as the tile border check, just double confirmation once seen.
+// Grid tiles have no effect text, only an id ("440_2_<assetid>") and a
+// border color — Unusual tiles are found by the #8650AC border. Each
+// tile's effect name comes from inventoryFetchBridge's item map, asked
+// again on every scan since it grows as the user scrolls.
 // ─────────────────────────────────────────────────────────────
 const GRID_UNUSUAL_BORDER_COLOR = "rgb(134, 80, 172)"; // Valve's #8650AC Unusual quality color
 
@@ -171,16 +133,9 @@ function hasUnusualTag(container) {
 }
 
 /**
- * The "★ Unusual Effect: <name>" description line's effect name, or
- * null if not found. querySelectorAll("div") returns wrapper divs
- * before their own children (document order), and a wrapper's
- * textContent already includes every description line concatenated —
- * matching against that greedily grabbed everything after "Unusual
- * Effect:" through to the last line, not just the effect name.
- * itemDescriptionToggle hit the same problem and solved it by only
- * matching divs carrying Steam's own `--white-space: pre-line` inline
- * marker, which is set per individual line, not on the wrapper — reused
- * here for the same reason.
+ * The "★ Unusual Effect: <name>" line's effect name, or null. Only
+ * checks single-line divs (`--white-space: pre-line`), since a wrapper's
+ * text would include every line after it.
  */
 function getEffectName(container) {
   for (const el of container.querySelectorAll("div")) {
@@ -224,31 +179,11 @@ async function getEffectScale() {
 const pendingVisibilityRetries = new WeakSet();
 
 /**
- * Sets the effect preview as the wrapper's background, sized/positioned
- * to match the <img>'s own rendered box (via getBoundingClientRect, not
- * the wrapper's own dimensions) scaled up by EFFECT_SCALE around its
- * center — confirmed live that `background-size: cover` +
- * `background-position: center` on the wrapper renders noticeably
- * offset from the actual item icon. The wrapper's inline style carries
- * `--justify: start` (likely flexbox `justify-content: start`,
- * left-aligning the img within a wrapper that can be wider than the img
- * itself), which "center" doesn't account for — pinning to the img's
- * actual geometry sidesteps that regardless of the real cause.
- *
- * Waits for the icon <img> to actually finish loading before measuring
- * it — confirmed live that measuring too early reads a 0x0 box (the
- * browser hasn't laid it out yet without known intrinsic dimensions),
- * which set `background-size: 0px 0px` — a real, invisible background,
- * not a missing one. The img's own load event isn't a DOM mutation, so
- * the MutationObserver driving re-scans elsewhere in this file would
- * never have naturally retried after that.
- *
- * Only marks `wrapper.dataset.tf2utilsEffectBg` once the background is
- * actually applied — confirmed live that a grid tile can be fully
- * resolved (effect name, id, <img>) while off the currently displayed
- * inventory page, still hitting the 0x0 case below. Marking it "done"
- * beforehand (as an earlier version did) meant that tile could never
- * be retried once the user paged to it.
+ * Sets the effect image as the wrapper's background, sized to the
+ * <img>'s measured box (the img isn't centered in its wrapper) and
+ * scaled by the effect-scale setting. Waits for the img to load, since
+ * it measures 0x0 before that, and only marks the wrapper done once
+ * painted, so tiles on hidden pages get retried.
  */
 async function applyEffectBackground(wrapper, img, effectId) {
   const scale = await getEffectScale();

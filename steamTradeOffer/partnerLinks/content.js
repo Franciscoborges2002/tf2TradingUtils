@@ -1,6 +1,12 @@
-/* 
-Possible websites to link to the trade partner
-*/
+/**
+ * @TF2TradingUtils - partnerLinks
+ * Adds useful external links (bp.tf, Rep.TF, ...) for the trade partner
+ * on the trade offer page.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/partnerLinks
+ */
+
 const linksInfo = [
   {
     label: "bp.tf",

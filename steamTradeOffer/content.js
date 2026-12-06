@@ -1,7 +1,10 @@
-/* 
-File for routing the scripts for steamcommunity.com tradeoffers based
-on the hostname and pathaname the user is in
-*/
+/**
+ * @TF2TradingUtils - steamTradeOffer router
+ * Loads the Steam trade offer page scripts.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer
+ */
 
 // Var to be able to present the scripts loaded in popup
 const EXT_SCRIPT_INFO = {

@@ -1,16 +1,10 @@
 /**
  * @TF2TradingUtils - oneClickOffer
- * backpack.tf (oldUI) — adds a button next to each listing's existing
- * trade-offer link that instantly sends the trade, no review step:
- *  - Sell listings: buy their item, paying with our own currency.
- *  - Buy orders: sell one of our items, they pay us in currency.
- *
- * Only added when a working token-based trade-offer link already
- * exists and the listing doesn't require adding the other user as a
- * friend first. Buy orders also skip anything we can't match safely
- * by name alone (generic unusual, or modified with paint/spell/parts/
- * killstreak). The actual currency-matching and sending happens on
- * the trade offer page itself — see steamTradeOffer/pageContext/content.js.
+ * backpack.tf old UI — adds a button that instantly sends the trade
+ * offer, on listings with a token trade-offer link (no friend-add
+ * needed). Buy orders skip items name alone can't match (generic
+ * Unusual, paint/spell/parts/killstreak). Sending happens in
+ * steamTradeOffer/pageContext/content.js.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/oneClickOffer

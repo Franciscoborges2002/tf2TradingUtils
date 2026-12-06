@@ -1,19 +1,10 @@
 /**
  * @TF2TradingUtils - groupTradeItems
  * On the trade offers inbox and trade history pages, groups identical
- * items shown on a single trade side (e.g. a stack of Refined Metal
- * rendered as N separate entries) into one entry with a "×N" count
- * badge, instead of showing N duplicates.
+ * items on one trade side into a single entry with a "×N" badge.
  *
- * Two different DOM shapes to handle:
- *  - /tradeoffers/: ".tradeoffer_item_list" > ".trade_item" icons.
- *    Grouped by "data-economy-item" (classinfo path), not assetid —
- *    Steam's own markup here repeats the same assetid across every
- *    copy of a stacked item, so assetid isn't reliable per-instance.
- *  - /tradehistory/: ".tradehistory_items_group" > ".history_item"
- *    entries (some are <a> with an image, given items are plain
- *    <span> with no image). Grouped by the ".history_item_name" text
- *    directly, which is reliable here.
+ *  - Offers: grouped by "data-economy-item" (assetid repeats across copies).
+ *  - History: grouped by ".history_item_name" text.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/groupTradeItems

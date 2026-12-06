@@ -1,3 +1,12 @@
+/**
+ * @TF2TradingUtils - addKSButtons
+ * backpack.tf old UI — adds buttons to jump to the other killstreak tiers
+ * of the same weapon.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/oldUI/addKSButtons
+ */
+
 import { KILLSTREAK_WEAPONS_SET } from "../../../utils/constants/killstreakWeapons.js";
 import { KS_TIER_COLORS } from "../../../utils/constants/colors.js";
 import { TF2_NAME_WORDS } from "../../../utils/constants/tf2ItemNames.js";

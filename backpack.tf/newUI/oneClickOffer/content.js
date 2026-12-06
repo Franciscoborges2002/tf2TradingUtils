@@ -1,34 +1,15 @@
 /**
  * @TF2TradingUtils - oneClickOffer
- * backpack.tf (newUI / next.backpack.tf) — adds a button next to
- * bot-managed listings' existing trade-offer action that instantly
- * sends the trade, no review step.
+ * backpack.tf new UI — adds a button that instantly sends the trade
+ * offer, only on "BOT" listings with a real Steam trade-offer link.
  *
- * Only added when:
- *  - the listing's action is a real Steam trade-offer link, not a
- *    marketplace.tf cart-add link (some listings only offer that), and
- *  - the listing carries the "BOT" user-agent badge
- *    (.listing__details__user-agent) — our signal that it's managed by
- *    an automated trading bot and safe for an unattended offer.
+ *  - Sell listings: the seller's assetid from "/classifieds/440_<id>"
+ *    goes into Steam's "for_item" param.
+ *  - Buy orders: matched by name in our own inventory; Unusuals with an
+ *    unknown effect are skipped (no spell/paint/killstreak check yet).
  *
- * Everything needed is read straight from the listing's own DOM:
- *  - Price: plain text inside ".item__price".
- *  - Buy vs. sell: ".text-sell" / ".text-buy" next to the item name.
- *  - Sell listings: the item thumbnail's link is "/classifieds/440_<id>"
- *    where <id> is the seller's actual Steam assetid — reused directly
- *    as Steam's own "for_item" param, same mechanism as the old UI.
- *  - Buy orders: no specific item exists yet, so it's matched by name
- *    (from ".listing__details__header") in our own inventory instead,
- *    same as the old UI's buy-order handling.
- *
- * The actual currency-matching and sending happens on the trade offer
- * page itself — see steamTradeOffer/pageContext/content.js.
- *
- * NOTE: unlike the sell-listing path (assetid taken straight from a
- * real link, same as old UI), buy orders still only get the name-based
- * "Unusual" skip — old UI's spell/paint/killstreak attribute check
- * isn't ported here since the equivalent data attributes on this DOM
- * aren't confirmed yet.
+ * Currency matching and sending happen on the trade offer page — see
+ * steamTradeOffer/pageContext/content.js.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/newUI/oneClickOffer

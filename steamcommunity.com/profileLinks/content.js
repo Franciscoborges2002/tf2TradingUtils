@@ -1,3 +1,12 @@
+/**
+ * @TF2TradingUtils - profileLinks
+ * Adds external TF2 site links to a Steam profile, and for the trade
+ * partner on each entry of the trade offers and trade history pages.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/profileLinks
+ */
+
 import { SITE_BRAND_COLORS } from "../../utils/constants/colors.js";
 
 // ─────────────────────────────────────────────────────────────
@@ -156,37 +165,13 @@ export function profileLinks() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// tradeOfferProfileLinks — quick-link buttons (Steam profile, Rep.TF,
-// bp.tf, posts.tf, liquid.tf store) for the trade PARTNER on each
-// entry of the trade offers inbox (/profiles/<id>/tradeoffers/), sent
-// offers (/profiles/<id>/tradeoffers/sent/) and trade history
-// (/profiles/<id>/tradehistory/) pages. History uses a different row
-// shape (.tradehistoryrow, not .tradeoffer — same distinction
-// tradeOfferCurrency's own processTradeoffer/processHistoryRow split
-// handles), but is simpler here: the "You traded with <a
-// data-miniprofile>" description names the partner directly, no
-// primary/secondary side-guessing needed.
+// tradeOfferProfileLinks — quick links for the trade PARTNER on each
+// entry of the trade offers inbox/sent and trade history pages.
 //
-// The partner's steamid64 for a .tradeoffer entry is derived from the
-// avatar links' own `data-miniprofile` attribute (Steam's accountid —
-// the lower 32 bits of steamid64) rather than the avatar's href, which
-// is sometimes a vanity URL (https://steamcommunity.com/id/<vanity>),
-// unusable to build the other sites' URLs directly. steamid64 =
-// accountid + 76561197960265728 (Steam's own standard offset) —
-// confirmed against a real .tradeoffer, where this matched the id
-// embedded in that entry's "Report this trade" link
-// (onclick="ReportTradeScam('<steamid64>', ...)") exactly.
-//
-// That report link was the original extraction source, but it turned
-// out to only exist on RECEIVED offers — a SENT offer has no "report"
-// action at all, so that approach silently failed there. Both
-// `.tradeoffer_items primary`/`secondary` avatars carry
-// `data-miniprofile` on every entry regardless of direction, so this
-// reads both, converts each to steamid64, and picks whichever one
-// *isn't* your own id (read from the page's own URL,
-// `/profiles/<your-id>/tradeoffers...`) — primary is the partner on a
-// received offer, secondary on a sent one, so this doesn't assume
-// either side's role.
+// The partner's steamid64 comes from the avatars' `data-miniprofile`
+// (accountid + 76561197960265728), not the href, which can be a vanity
+// URL. Offers: whichever side isn't your own id (from the page URL).
+// History: the "You traded with" link names the partner directly.
 // ─────────────────────────────────────────────────────────────
 
 const TRADE_PROCESSED_ATTR = "data-tf2utils-profilelinks";

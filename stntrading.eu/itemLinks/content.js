@@ -1,3 +1,13 @@
+/**
+ * @TF2TradingUtils - itemLinks
+ * Adds bp.tf stats, loadout.tf, mannco.store, skinport.com,
+ * marketplace.tf, crate.tf, gladiator.tf, pricedb.io, liquid.tf, Steam
+ * Market and Wiki links to the stntrading.eu item page.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/stntrading.eu/itemLinks
+ */
+
 import {
   backpackStatsUrl,
   mannCoStoreUrl,

@@ -1,7 +1,10 @@
-/* 
-File for routing the scripts for stntrading.eu based
-on the hostname and pathaname the user is in
-*/
+/**
+ * @TF2TradingUtils - stntrading.eu router
+ * Loads the stntrading.eu scripts for the page the user is on.
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/stntrading.eu
+ */
 
 // Var to be able to present the scripts loaded in popup
 const EXT_SCRIPT_INFO = {

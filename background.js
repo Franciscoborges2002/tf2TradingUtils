@@ -2,13 +2,10 @@
  * @TF2TradingUtils - background
  * MV3 service worker.
  *
- * Only job right now: work around steamcommunity.com's
- * /tradeoffer/<id>/accept endpoint returning 403 unless the request's
- * Referer is that exact trade offer's own page. Content scripts can
- * never set Referer directly — it's a forbidden header on fetch/XHR —
- * so this registers a short-lived declarativeNetRequest session rule
- * that rewrites it for one specific accept request, removed right
- * after by the content script that used it.
+ * Steam's /tradeoffer/<id>/accept returns 403 unless the Referer is that
+ * offer's page, and content scripts can't set Referer. So this adds a
+ * short-lived declarativeNetRequest rule that sets it for one accept
+ * request; the content script removes it after.
  *
  * See steamcommunity.com/acceptTradeOffers/content.js.
  */

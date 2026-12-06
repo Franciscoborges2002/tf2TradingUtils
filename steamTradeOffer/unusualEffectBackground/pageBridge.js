@@ -1,5 +1,5 @@
 /**
- * @TF2TradingUtils - steamTradeOffer/unusualEffectBackground/pageBridge.js
+ * @TF2TradingUtils - unusualEffectBackground pageBridge
  * Runs in the PAGE'S JS context (world: "MAIN") on a trade offer page, so
  * it can read Steam's own item data: each item element's `rgItem` (set by
  * Steam's trade page code), falling back to the inventories in
@@ -13,6 +13,9 @@
  * can't `import`, so TF2_APPID/TF2_CONTEXTID and the effect-line regex
  * below are manually-synced copies of utils/constants/tf2Economy.js and
  * utils/constants/tf2ItemNames.js (TF2_UNUSUAL_EFFECT_LINE_RE).
+ *
+ * Link:
+ * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamTradeOffer/unusualEffectBackground
  */
 
 // Wrapped in its own scope: every manifest-declared MAIN-world script shares

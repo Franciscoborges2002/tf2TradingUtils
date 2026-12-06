@@ -1,23 +1,15 @@
-/*
- * @TF2TradingUtils
- * filterSpecialListings — backpack.tf newUI (next.backpack.tf)
+/**
+ * @TF2TradingUtils - filterSpecialListings
+ * next.backpack.tf — hides listings with spells or strange parts
+ * attached, with a toggle to reveal them.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/backpack.tf/newUI/filterSpecialListings
  */
 
-// A killstreak weapon's sheen/killstreaker render in .item__icons as an
-// SVG classed "attribute__<name>" (confirmed: a Specialized Killstreak
-// C.A.P.P.E.R's only icon there is `<svg class="... attribute__deadly-
-// daffodil">` for its Deadly Daffodil sheen — no src/alt/title at all,
-// just that class). Unlike spells/strange parts (many different possible
-// attachments), sheens and killstreakers are a small, fixed, well-known
-// set of names in TF2 regardless of which weapon they're on, so those
-// specific classes can be matched precisely and excluded — a killstreak
-// item isn't a "special" listing the way a spell/strange-part one is,
-// and searching by killstreak tier was hiding every single result
-// because every one of them carries a sheen (Specialized+) and/or
-// killstreaker (Professional) icon.
+// Sheen/killstreaker icons (SVG classed "attribute__<name>") that don't
+// make a listing "special" — otherwise every Specialized/Professional
+// killstreak result would be hidden.
 const KILLSTREAK_ATTRIBUTE_CLASSES = new Set([
   // Generic fallback classes — confirmed on a Professional Killstreak
   // C.A.P.P.E.R whose only icon was `<img src=".../ksProfessional.png"

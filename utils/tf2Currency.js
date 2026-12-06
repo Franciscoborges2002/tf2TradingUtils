@@ -1,26 +1,10 @@
 /**
- * Everything related to TF2 currency lives here — the item data (keys/
- * ref/rec/scrap/weapons), and the math for converting/formatting/
- * combining amounts of it. Non-currency TF2 economy data (quality ids,
- * killstreak sheen/killstreaker ids, TF2_APPID/TF2_CONTEXTID) stays in
- * utils/constants/tf2Economy.js instead — this file is currency only.
+ * TF2 currency data (keys/ref/rec/scrap/weapons) and the math for
+ * converting, combining and formatting amounts of it.
  *
- * scrap is the base integer unit (1 refined = 9 scrap, 1 reclaimed = 3
- * scrap), and every conversion below works in that integer space rather
- * than float ref math, since dividing/rounding a decimal ref value
- * directly silently produces the wrong TF2-convention result.
- *
- * Bug this replaces, found duplicated (and already-buggy) across
- * steamcommunity.com/tradeOfferCurrency and steamcommunity.com/
- * inventoryCurrencyCounter: `Math.round((remainder / 9) * 100)` for the
- * decimal digits rounds UP for remainder 5-8 — e.g. 2 reclaimed (scrap
- * remainder 6) became "67" instead of "66" — since remainder/9*100 is
- * really remainder*11.111..., and that .11 excess crosses the rounding
- * threshold once remainder >= 5. TF2's own display convention is each
- * scrap worth exactly ".11" of a refined (not the true 1/9 ≈ .1111),
- * with a full 9 scrap (3 reclaimed) rolling over to the next whole
- * refined — "1.00", never ".99". Multiplying the remainder by 11
- * directly (integer math, no division at all) reproduces that exactly.
+ * All math is in integer scrap (1 ref = 9 scrap, 1 rec = 3). Decimals
+ * follow TF2's convention of ".11" per scrap (remainder × 11), so
+ * 2 rec shows ".66", not ".67".
  *
  * Only usable from files loaded as ES modules (anything dynamically
  * imported via a router's content.js, or popup.js) — see
@@ -28,23 +12,10 @@
  */
 
 /**
- * Currency metadata keyed by the short key used throughout the trade
- * scripts ({ keys, ref, rec, scrap } amount objects).
- * scrapValue: how many scrap this denomination is worth, used for the
- * ref/rec/scrap breakdown math (9 scrap = 1 ref, 3 scrap = 1 rec).
- * Keys have no scrap value — priced separately, usually in ref.
- * In future, add a setting so user can update it to its own value.
- *
- * classid: this item's Steam economy classid (the "classinfo/440/<classid>/
- * <instanceid>" pages like steamcommunity.com/profiles/*\/tradeoffers/
- * key items by, with no name/description text of their own to read) —
- * NOT the same as defindex (app_data.def_index in the same classinfo),
- * a separate TF2-schema id; confirmed distinct for every entry below.
- * Confirmed against real classinfo data: Scrap by an exact iconHash
- * match, Refined/Reclaimed by their icon image (the steamcdn class-image
- * endpoint they used doesn't expose iconHash, so those were a visual
- * check instead), Keys from a page's own embedded classinfo JSON
- * (BuildHover(...) call) giving classid/instanceid directly by name.
+ * Currency metadata keyed by the short key used in { keys, ref, rec, scrap }
+ * amounts. scrapValue: worth in scrap (keys have none, priced separately).
+ * classid: Steam economy classid (not the schema defindex), used where
+ * the trade offers page shows no item names.
  */
 export const TF2_CURRENCY = {
   keys: {
@@ -96,20 +67,9 @@ export const TF2_CURRENCY_BY_CLASSID = Object.fromEntries(
 );
 
 /**
- * TF2 weapon names — every stock/reskinned item that occupies a
- * class's primary/secondary/melee (or PDA-equivalent) loadout slot,
- * across all 9 classes. Used by isWeaponCurrency() below to recognize a
- * plain weapon as 0.5-scrap "currency fodder" — see that function's own
- * doc for why every match is priced the same regardless of which
- * weapon it actually is.
- *
- * A shared item usable by more than one class (e.g. "Shotgun",
- * "Pistol", "Bottle") appears once, not once per class — the name is
- * identical either way. Assembled from general TF2 weapon knowledge
- * rather than a verified schema/API pull, so treat this as a
- * best-effort list: a newly-released weapon, or a promotional/
- * event-exclusive one this missed, won't be recognized until added
- * here.
+ * TF2 weapon names (all classes, each listed once), used by
+ * isWeaponCurrency() to spot 0.5-scrap weapons. Best-effort list: new
+ * weapons need adding by hand.
  */
 export const WEAPONS = [
   // Scout
@@ -299,17 +259,9 @@ export function formatRefinedWithWeapons(totalHalfScrap) {
 const WEAPON_CURRENCY_NAMES = new Set(WEAPONS);
 
 /**
- * Whether a raw item name is a plain weapon tradable as 0.5-scrap
- * "currency fodder" (2 weapons = 1 scrap — see toHalfScrap()'s own doc,
- * and this file's own note above on the accuracy of this check). Only
- * matches an EXACT name — no quality or Non-Craftable prefix at all —
- * since a "Vintage"/"Strange"/etc. weapon, or a Non-Craftable one,
- * isn't worth 0.5 scrap either. A leading "The " IS stripped first
- * though: unlike quality/craftability, that's not a value signal — a
- * handful of TF2's earliest weapons (e.g. "The Kritzkrieg") genuinely
- * carry it as part of their real Steam name, while WEAPONS itself only
- * ever stores the bare form, so this normalizes rather than requiring
- * that list to get every individual item's "The" exactly right.
+ * Whether an item name is a plain weapon worth 0.5 scrap. Exact name
+ * only (any quality or Non-Craftable prefix means it isn't), but a
+ * leading "The " is ignored.
  * @param {string} name
  * @returns {boolean}
  */

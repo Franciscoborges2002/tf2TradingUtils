@@ -1,11 +1,6 @@
 /**
- * Fetches a bundled SVG icon's markup (public/icons/<name>.svg) and
- * caches it — every caller that needs the same icon shares one fetch
- * instead of each re-requesting it. Returns raw markup text, meant for
- * `element.innerHTML`, not an `<img src>` — inlined this way, an icon's
- * own `stroke="currentColor"` still inherits the caller's CSS `color`
- * (and can be swapped by a class like `.done { color: ... }`), which a
- * referenced image never could.
+ * Fetches and caches a bundled SVG icon's markup (public/icons/<name>.svg),
+ * for `innerHTML` so its `currentColor` follows the caller's CSS color.
  *
  * Only usable from files loaded as ES modules (anything dynamically
  * imported via a router's content.js) — see utils/constants/README.md.

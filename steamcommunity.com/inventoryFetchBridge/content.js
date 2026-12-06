@@ -1,37 +1,10 @@
 /**
  * @TF2TradingUtils - steamcommunity.com/inventoryFetchBridge
- * Runs in the PAGE'S JS context (world: "MAIN", document_start) on a
- * Steam inventory page (steamcommunity.com/profiles/<id>/inventory,
- * steamcommunity.com/id/<vanity>/inventory).
- *
- * unusualEffectBackground's grid-cell support originally made its own
- * fetch() call to steamcommunity.com's inventory JSON endpoint
- * (/inventory/<steamid64>/440/2?...) — but the page's own UI already
- * calls that same endpoint itself to render the grid (confirmed against
- * a real request the page made: /inventory/76561199013263968/440/2
- * ?l=english&count=75&preserve_bbcode=1&raw_asset_properties=1).
- * Making a second, separate fetch for the same data is wasteful, so
- * this instead wraps both window.fetch AND XMLHttpRequest to OBSERVE
- * the page's own calls to that endpoint (never blocking or altering
- * them) and caches the assetid -> item description mapping from every
- * response seen. Wrapping fetch alone wasn't enough — confirmed live,
- * 0 requests were ever observed that way, meaning this page's own
- * inventory-loading code uses XHR (likely older jQuery-era Steam code
- * mixed into this otherwise-modern page), not fetch.
- *
- * The page paginates (count=75 per call as you scroll a large
- * inventory), so responses are merged into one running map rather than
- * replacing it — the map only grows as more of the page's own requests
- * complete, which is also why isolated-world code re-asks for it on
- * every scan instead of caching a single snapshot itself.
- *
- * Must run at document_start: wrapping fetch/XHR only intercepts calls
- * made AFTER this script installs the wrappers, and the page's own
- * first inventory request can happen very early in the page's life.
- *
- * Isolated-world content scripts can't see this page-context data
- * directly (different JS world) — exposed via a request/response
- * CustomEvent bridge, same pattern steamTradeOffer/pageContext uses.
+ * MAIN-world script (document_start) on the Steam inventory page.
+ * Watches the page's own inventory requests (fetch and XHR — Steam uses
+ * XHR) without changing them, and keeps a growing assetid -> item data
+ * map as more pages load. Other scripts get it through the
+ * `tf2utils_inv_get_map` CustomEvent bridge.
  *
  * Link:
  * https://github.com/Franciscoborges2002/tf2TradingUtils/tree/main/steamcommunity.com/inventoryFetchBridge
