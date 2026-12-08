@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://franciscoborges2002.github.io/tf2TradingUtils/sitemap.xml
