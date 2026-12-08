@@ -1,0 +1,135 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: 'Oswald', sans-serif;
+    --font-sans: 'Inter', system-ui, sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --color-panel: var(--panel);
+    --color-surface: var(--surface);
+    --color-surface-2: var(--surface-2);
+    --color-surface-selected: var(--surface-selected);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+    --background: #141110;
+    --foreground: #ffffff;
+    --card: #1b1712;
+    --card-foreground: #ffffff;
+    --popover: #1b1712;
+    --popover-foreground: #ffffff;
+    --primary: #B35112;
+    --primary-foreground: #ffffff;
+    --secondary: #201C1A;
+    --secondary-foreground: #ffffff;
+    --muted: #201C1A;
+    --muted-foreground: rgba(255, 255, 255, 0.6);
+    --accent: #B35112;
+    --accent-foreground: #ffffff;
+    --destructive: #9D312F;
+    --border: rgba(255, 255, 255, 0.08);
+    --input: rgba(255, 255, 255, 0.12);
+    --ring: rgba(179, 81, 18, 0.6);
+    --radius: 0.5rem;
+    --panel: #201C1A;
+    --surface: #1b1712;
+    --surface-2: #0f0d0b;
+    --surface-selected: #2e2620;
+    --sidebar: #201C1A;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #B35112;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #2e2620;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgba(255, 255, 255, 0.08);
+    --sidebar-ring: rgba(179, 81, 18, 0.6);
+}
+
+.dark {
+    --background: #141110;
+    --foreground: #ffffff;
+    --card: #1b1712;
+    --card-foreground: #ffffff;
+    --popover: #1b1712;
+    --popover-foreground: #ffffff;
+    --primary: #B35112;
+    --primary-foreground: #ffffff;
+    --secondary: #201C1A;
+    --secondary-foreground: #ffffff;
+    --muted: #201C1A;
+    --muted-foreground: rgba(255, 255, 255, 0.6);
+    --accent: #B35112;
+    --accent-foreground: #ffffff;
+    --destructive: #9D312F;
+    --border: rgba(255, 255, 255, 0.08);
+    --input: rgba(255, 255, 255, 0.12);
+    --ring: rgba(179, 81, 18, 0.6);
+    --panel: #201C1A;
+    --surface: #1b1712;
+    --surface-2: #0f0d0b;
+    --surface-selected: #2e2620;
+    --sidebar: #201C1A;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #B35112;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #2e2620;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgba(255, 255, 255, 0.08);
+    --sidebar-ring: rgba(179, 81, 18, 0.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    }
+  h1, h2, h3 {
+    @apply font-heading;
+    }
+  a {
+    color: #c7845a;
+    }
+  a:hover {
+    color: #B35112;
+    }
+}

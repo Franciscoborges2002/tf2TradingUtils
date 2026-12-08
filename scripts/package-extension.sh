@@ -49,6 +49,7 @@ git ls-files \
   | grep -Ev '^\.github/' \
   | grep -Ev '^website/' \
   | while IFS= read -r file; do
+      [ -f "$file" ] || continue # tracked but deleted on disk
       mkdir -p "$STAGING_DIR/$(dirname "$file")"
       cp "$file" "$STAGING_DIR/$file"
     done
