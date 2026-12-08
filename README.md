@@ -1,10 +1,15 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Franciscoborges2002/tf2TradingUtils/refs/heads/main/public/logos/svg/icon_64.svg" alt="TF2 Trading Utils Logo" width="128" height="128">
+  <a href="https://franciscoborges2002.github.io/tf2TradingUtils/">
+    <img src="./public/promotional/superior.jpg" alt="TF2TradingUtils banner" width="100%">
+  </a>
 </p>
 
 <h1 align="center">TF2TradingUtils</h1>
 
 <p align="center">
+  <a href="https://franciscoborges2002.github.io/tf2TradingUtils/">
+    <img src="https://img.shields.io/badge/Website-tf2TradingUtils-e8a33d?logo=githubpages&logoColor=white" alt="Website">
+  </a>
   <a href="https://chromewebstore.google.com/detail/tf2tradingutils/pjfeekdjhfcpaphlmapjeamcakidicjf">
     <img src="https://img.shields.io/chrome-web-store/v/pjfeekdjhfcpaphlmapjeamcakidicjf?color=brightgreen&label=Chrome%20Extension" alt="Chrome Web Store">
   </a>
@@ -12,9 +17,9 @@
     <img src="https://img.shields.io/badge/Steam%20Group-TF2TradingUtils-1b2838?logo=steam&logoColor=white" alt="Steam Group">
   </a>
   <!-- Chrome downloads -->
-  <img src="https://img.shields.io/badge/Downloads_Chrome-250+-4285F4?logo=googlechrome&logoColor=white" alt="Downloads Chrome">
+  <img src="https://img.shields.io/badge/Downloads_Chrome-300+-4285F4?logo=googlechrome&logoColor=white" alt="Downloads Chrome">
   <!-- Firefox downloads -->
-  <img src="https://img.shields.io/badge/Downloads_Firefox-10+-FF7139?logo=firefoxbrowser&logoColor=white" alt="Downloads Firefox">
+  <img src="https://img.shields.io/badge/Downloads_Firefox-14+-FF7139?logo=firefoxbrowser&logoColor=white" alt="Downloads Firefox">
 </p>
 
 ---
@@ -26,6 +31,9 @@
 ---
 
 ## Installation
+
+See every script with screenshots on the website:  
+👉 [**franciscoborges2002.github.io/tf2TradingUtils**](https://franciscoborges2002.github.io/tf2TradingUtils/)
 
 Get it directly from the Chrome Web Store:  
 👉 [**TF2 Trading Utils on Chrome**](https://chromewebstore.google.com/detail/tf2tradingutils/pjfeekdjhfcpaphlmapjeamcakidicjf)
