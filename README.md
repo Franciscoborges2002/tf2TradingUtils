@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://franciscoborges2002.github.io/tf2TradingUtils/">
-    <img src="./public/promotional/superior.jpg" alt="TF2TradingUtils banner" width="100%">
+    <img src="./public/promotional/banner.png" alt="TF2TradingUtils banner" width="100%">
   </a>
 </p>
 
@@ -11,7 +11,7 @@
     <img src="https://img.shields.io/badge/Website-tf2TradingUtils-e8a33d?logo=githubpages&logoColor=white" alt="Website">
   </a>
   <a href="https://chromewebstore.google.com/detail/tf2tradingutils/pjfeekdjhfcpaphlmapjeamcakidicjf">
-    <img src="https://img.shields.io/chrome-web-store/v/pjfeekdjhfcpaphlmapjeamcakidicjf?color=brightgreen&label=Chrome%20Extension" alt="Chrome Web Store">
+    <img src="https://img.shields.io/badge/Chrome%20Extension-v1.3.0-brightgreen" alt="Chrome Web Store">
   </a>
   <a href="https://steamcommunity.com/groups/tf2tradingutils">
     <img src="https://img.shields.io/badge/Steam%20Group-TF2TradingUtils-1b2838?logo=steam&logoColor=white" alt="Steam Group">
