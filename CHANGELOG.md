@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.3.1] - 2026-12-11
+
+### Updated
+- Minimum browser versions are now Firefox 121 and Chrome 121 [#147](https://github.com/Franciscoborges2002/tf2TradingUtils/issues/147)
+
+### Fixed
+- Firefox rejecting the extension: added the `background.scripts` fallback, since Firefox doesn't support `service_worker`
+
+---
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

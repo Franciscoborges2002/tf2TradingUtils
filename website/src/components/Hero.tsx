@@ -39,7 +39,7 @@ export function Hero() {
       </div>
       <div className="flex gap-2.5">
         <span className="font-mono text-[11px] font-semibold text-[#c0c0c0] bg-white/6 px-2.5 py-1.25 rounded tracking-wide">
-          v1.3.0
+          v1.3.1
         </span>
         <span className="font-mono text-[11px] font-semibold text-[#c0c0c0] bg-white/6 px-2.5 py-1.25 rounded tracking-wide">
           300+ users
